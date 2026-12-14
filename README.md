@@ -135,6 +135,8 @@ cp examples/hooks/on-proc-complete/10-wake-agent <agentFolder>/hooks/on-proc-com
 chmod +x <agentFolder>/hooks/on-proc-complete/10-wake-agent
 ```
 
+Every executable file in that directory runs, so keep backups and old copies of a hook somewhere else.
+
 - **Fire point**: `wackyproc`'s detached supervisor calls `MaybeFireCompletionHooks` as its final action after recording the job's terminal state (`COMPLETED`, `FAILED`, or `CRASHED`).
 - **Skip-not-queue idle-wake gate (P6)**:
   - If the record is already `notified: true` (e.g. a manual `wait` or `get` read it first) or no `on-proc-complete` hooks are installed, the supervisor exits quietly without creating a `hook.log`.
@@ -143,6 +145,7 @@ chmod +x <agentFolder>/hooks/on-proc-complete/10-wake-agent
     - **Lock held (agent is mid-turn)**: **Skips rather than queuing** (`agent is mid-turn: wake skipped rather than queued, job left un-notified` in `.proc/<id>/hook.log`) and leaves `notified: false`. Queuing a second turn behind an active turn is the wrong behavior when the `end-of-turn` piggyback hook (or a manual read in the current turn) can surface the completion inside the turn already running.
 - **Hook environment**: Scripts receive `WACKYPROC_AGENT_DIR`, `WACKYPROC_PROC_ID`, `WACKYPROC_TOOL`, `WACKYPROC_STATUS`, `WACKYPROC_EXIT_CODE`, `WACKYPROC_STDOUT_FILE`, `WACKYPROC_STDERR_FILE`, `WACKYPROC_NOTICE_FILE`, and `WACKYPROC_BIN`.
 - **Self-wake transport (P8)**: `10-wake-agent` strips `AGENT2AGENT` and `WACKYPUB_CALL_CHAIN` from the environment (so an inherited A2A call chain from the turn that spawned the job cannot cause `wackypub`'s cycle detector to reject the self-dispatch) and invokes `wackypub agent prompt <agent_id> "<notice>"` in the background. Because the wake is a fresh top-level turn targeting the agent's own ID (which must be listed in `<agentFolder>/WACKYPUB_ALLOWED_AGENTS`), it deliberately does **not** use `--async` or `WACKYPROC_SUPERVISED`.
+- **Finding `wackypub`**: the supervisor's `PATH` is whatever started the job, and under a service manager it often lacks the Go bin directory. `10-wake-agent` therefore uses `WACKYPUB_BIN` when set, then `wackypub` on `PATH`, then `$GOBIN/wackypub`, `${GOPATH:-$HOME/go}/bin/wackypub` and `$HOME/.local/bin/wackypub`. When none is found it writes `wake failed for job <id>: wackypub not found` to `hook.log`. The prompt's own errors also go to `hook.log`; only its reply is discarded. Before this, a missing binary ended the hook silently after `hook.log` had already said `woke agent`.
 - **What the woken turn sees (P9)**: The prompt text (`CompletionNotice`) is one line, naming only the job ID - everything else about the job (tool, status, exit code, captured output) is a `wackyproc get`/`wait`/`peek` away, which a turn that has the ID can reach on its own, so the notice doesn't spend context repeating it:
   ```text
   [wackyproc] A background task has finished: <id>
