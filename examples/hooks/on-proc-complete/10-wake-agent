@@ -40,8 +40,25 @@ notice=$(cat "$WACKYPROC_NOTICE_FILE")
 
 cd "$WACKYPROC_AGENT_DIR"
 
-if ! command -v wackypub >/dev/null 2>&1; then
+# Find the CLI. A supervisor started by a service manager often has a PATH without the Go
+# bin directory (`go install` puts wackypub in $(go env GOPATH)/bin, usually ~/go/bin), so
+# PATH alone is not enough: WACKYPUB_BIN wins, then PATH, then the usual install places.
+wackypub_bin=${WACKYPUB_BIN:-}
+if [ -z "$wackypub_bin" ]; then
+	wackypub_bin=$(command -v wackypub 2>/dev/null || true)
+fi
+if [ -z "$wackypub_bin" ]; then
+	for candidate in ${GOBIN:+"$GOBIN/wackypub"} "${GOPATH:-$HOME/go}/bin/wackypub" "$HOME/.local/bin/wackypub"; do
+		if [ -x "$candidate" ]; then
+			wackypub_bin=$candidate
+			break
+		fi
+	done
+fi
+if [ -z "$wackypub_bin" ]; then
 	# Degrade, never wedge: no CLI means no wake, and the job stays readable by hand.
+	# Say so: this script's output goes to the record's hook.log.
+	echo "wake failed for job $WACKYPROC_PROC_ID: wackypub not found (set WACKYPUB_BIN, or put it on PATH)" >&2
 	exit 0
 fi
 
@@ -50,7 +67,9 @@ fi
 # and still rebuilds the call chain. Leaving that var set keeps this turn's chain live,
 # the self-dispatch is rejected as a cycle, and the notification is lost - so an
 # a2a-originated turn needs both gone, not just the modern one.
+# The reply goes nowhere; errors go to this script's stderr, which is the record's
+# hook.log, so a wake that fails leaves a line there instead of vanishing.
 env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN \
-	wackypub agent prompt "$agent_id" "$notice" >/dev/null 2>&1 &
+	"$wackypub_bin" agent prompt "$agent_id" "$notice" >/dev/null &
 
 exit 0
