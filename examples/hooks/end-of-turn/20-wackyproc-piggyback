@@ -29,7 +29,7 @@ if [ -z "$wackyproc_bin" ]; then
 	wackyproc_bin=$(command -v wackyproc 2>/dev/null || true)
 fi
 if [ -z "$wackyproc_bin" ]; then
-	for candidate in ${GOBIN:+$GOBIN/wackyproc} "${GOPATH:-$HOME/go}/bin/wackyproc" "$HOME/.local/bin/wackyproc"; do
+	for candidate in "${GOBIN:+$GOBIN/wackyproc}" "${GOPATH:-$HOME/go}/bin/wackyproc" "$HOME/.local/bin/wackyproc"; do
 		if [ -x "$candidate" ]; then
 			wackyproc_bin=$candidate
 			break
