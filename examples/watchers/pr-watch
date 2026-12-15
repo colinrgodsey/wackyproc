@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""pr-watch: poll GitHub for PR events and exit when there are new ones.
-
+# EXAMPLE, NOT PRODUCT: a wackyproc watcher example. Copy it, set PR_WATCH_REPOS
+# and PR_WATCH_LOGIN, and run it; it assumes nothing about your workspace.
+#
 Run as a wackyproc background job. The watched repositories and the GitHub
 login come from --repos/--login or PR_WATCH_REPOS/PR_WATCH_LOGIN; there is no
 default, and the job refuses to start without them. The token never appears in
@@ -66,13 +67,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repos", default=os.environ.get("PR_WATCH_REPOS", ""))
     ap.add_argument("--login", default=os.environ.get("PR_WATCH_LOGIN", ""))
-    ap.add_argument("--state", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".pr-watch", "state.json"))
+    ap.add_argument("--state", default=os.path.join(os.environ.get("PR_WATCH_STATE", ".pr-watch"), "state.json"))
     ap.add_argument("--interval", type=int, default=60)
     ap.add_argument("--idle-exit", type=int, default=21600)
     ap.add_argument("--api-base", default="https://api.github.com")
     ap.add_argument("--token-file", default="")
     ap.add_argument("--max-failures", type=int, default=5)
-    ap.add_argument("--scratch-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".pr-watch"))
+    ap.add_argument("--scratch-dir", default=os.environ.get("PR_WATCH_STATE", ".pr-watch"))
     args = ap.parse_args()
     if not args.repos or not args.login:
         print("pr-watch: --repos/PR_WATCH_REPOS and --login/PR_WATCH_LOGIN are required", file=sys.stderr)
