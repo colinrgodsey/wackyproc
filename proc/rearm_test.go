@@ -1,11 +1,11 @@
 package proc_test
 
 import (
-	"time"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colinrgodsey/wackyproc/proc"
 )
