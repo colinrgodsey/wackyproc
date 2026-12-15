@@ -19,13 +19,28 @@
 #
 # Requires a wackypub that has the end-of-turn hook event (wackypub#128). On an older
 # wackypub nothing calls this script, and the supervisor idle wake stays the only path.
-# Failure is inert by design: no wackyproc on PATH, no records, an unreadable .proc, a
-# garbage payload - all print {} and the turn ends exactly as it would have.
+# Failure is inert by design: no wackyproc found, no records, an unreadable .proc, a
+# garbage payload - all print {} and the turn ends exactly as it would have. The binary is
+# looked up in WACKYPROC_BIN, then PATH, then $GOBIN, ${GOPATH:-$HOME/go}/bin and
+# $HOME/.local/bin, because a service manager's PATH often lacks the Go bin directory.
 
-if ! command -v wackyproc >/dev/null 2>&1; then
+wackyproc_bin=${WACKYPROC_BIN:-}
+if [ -z "$wackyproc_bin" ]; then
+	wackyproc_bin=$(command -v wackyproc 2>/dev/null || true)
+fi
+if [ -z "$wackyproc_bin" ]; then
+	for candidate in "${GOBIN:+$GOBIN/wackyproc}" "${GOPATH:-$HOME/go}/bin/wackyproc" "$HOME/.local/bin/wackyproc"; do
+		if [ -x "$candidate" ]; then
+			wackyproc_bin=$candidate
+			break
+		fi
+	done
+fi
+if [ -z "$wackyproc_bin" ]; then
 	printf '{}\n'
+	echo "end-of-turn piggyback: wackyproc not found (set WACKYPROC_BIN, or put it on PATH)" >&2
 	exit 0
 fi
 
 # stdin carries the payload and passes straight through to the command that decides.
-exec wackyproc end-of-turn
+exec "$wackyproc_bin" end-of-turn

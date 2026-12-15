@@ -164,6 +164,7 @@ chmod +x <agentFolder>/hooks/end-of-turn/20-wackyproc-piggyback
 ```
 
 - **How it works**: When a `wackypub` turn reaches its end, `wackypub` invokes `20-wackyproc-piggyback` with `EndOfTurnPayload` JSON on stdin. The script delegates to `wackyproc end-of-turn` (`proc.EndOfTurnPiggyback`), which scans `.proc/` for terminal records with `notified: false` (`proc.ListPending`).
+- **Binary lookup**: the hook finds `wackyproc` in `WACKYPROC_BIN` when set, then `PATH`, then `$GOBIN/wackyproc`, `${GOPATH:-$HOME/go}/bin/wackyproc` and `$HOME/.local/bin/wackyproc`, taking the first executable, because a service manager's `PATH` often lacks the Go bin directory. When none is found it prints `{}` and writes `end-of-turn piggyback: wackyproc not found (set WACKYPROC_BIN, or put it on PATH)` to stderr, then exits 0.
 - **The `can_continue` gate**: Nine of `wackypub`'s ten `end-of-turn` fire sites are notify-only (`can_continue: false` — aborted turns, failure breaker, max tool turns, deferred images, compacted bail, or an exhausted D88 `maxAutoContinuations` budget) and discard any `continue` action. When `can_continue` is `false`, `wackyproc end-of-turn` returns `{}` and **leaves every pending record `notified: false`** so completions are preserved for the next turn rather than announced to a dropped continuation.
 - **Continuation hand-off (P4, P7, P9)**: When `can_continue` is `true` and un-notified terminal jobs exist, `wackyproc end-of-turn` marks each surfaced record `notified: true` and outputs:
   ```json
