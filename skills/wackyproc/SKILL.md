@@ -237,3 +237,16 @@ are usually fine to take without asking.
    ```
 3. **Clean Up Finished Jobs**:
    Run `wackyproc prune` to clean up all terminal processes on demand. `wackyproc run` will also automatically retire the oldest terminal processes (by `Gen`) once the cap of 100 terminal records is exceeded, regardless of state.
+
+## Watchers
+
+A watcher is a job that exits when the event happens, so its completion wakes you.
+
+- After handling the event, `wackyproc rearm <id>` starts the same job again (same tool,
+  args, cwd and agent folder) instead of retyping the command; the new id is printed.
+- After a service restart, `wackyproc list` shows the killed jobs; rearm the ones still
+  needed.
+- Don't rearm a job that keeps failing: check `describe` and `peek` first, and look at
+  `rearm_count`.
+- A watcher that holds a lock file must clean up a stale lock from a killed run, or the
+  rearm fails on start.

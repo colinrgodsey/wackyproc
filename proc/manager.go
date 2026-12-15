@@ -133,7 +133,7 @@ func cleanupProcDir(procDir string) {
 
 // prepareProcessRecord prepares the process directory, writes stdin if provided, allocates
 // a sequence generation number, and persists the initial meta.json.
-func prepareProcessRecord(cwd, procID, procDir, toolName, toolPath string, args []string, stdinReader io.Reader) error {
+func prepareProcessRecord(cwd, procID, procDir, toolName, toolPath string, args []string, stdinReader io.Reader, opts RunOpts) error {
 	procBaseDir := filepath.Join(cwd, ProcDirName)
 
 	// Synchronously drain stdin into .proc/<id>/stdin if present
@@ -156,14 +156,16 @@ func prepareProcessRecord(cwd, procID, procDir, toolName, toolPath string, args 
 	}
 
 	meta := Meta{
-		ID:        procID,
-		Tool:      toolName,
-		ToolPath:  toolPath,
-		Args:      args,
-		Cwd:       cwd,
-		AgentDir:  os.Getenv(AgentDirEnv),
-		StartedAt: time.Now().Unix(),
-		Gen:       gen,
+		ID:          procID,
+		Tool:        toolName,
+		ToolPath:    toolPath,
+		Args:        args,
+		Cwd:         cwd,
+		AgentDir:    agentDirFor(cwd, opts),
+		RearmedFrom: opts.RearmedFrom,
+		RearmCount:  opts.RearmCount,
+		StartedAt:   time.Now().Unix(),
+		Gen:         gen,
 	}
 	metaBytes, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -206,7 +208,21 @@ func launchSupervisor(cwd, procDir string) error {
 // Resolves toolName recursively against <cwd>/tools/ following directory symlinks and nested folders
 // with cycle detection (no $PATH fallback).
 // Synchronously drains stdinReader to .proc/<id>/stdin before detaching the supervisor.
+// RunOpts carries the bits of a run that come from somewhere other than the caller's
+// environment: an explicit agent folder (rearm keeps the old record's owner) and the rearm
+// lineage, written into the INITIAL meta.json so nothing rewrites the record after the job
+// starts and races MarkNotified or wake-failed.
+type RunOpts struct {
+	AgentDir    string
+	RearmedFrom string
+	RearmCount  int
+}
+
 func Run(cwd string, toolName string, args []string, stdinReader io.Reader) (string, error) {
+	return RunWithOptions(cwd, toolName, args, stdinReader, RunOpts{})
+}
+
+func RunWithOptions(cwd string, toolName string, args []string, stdinReader io.Reader, opts RunOpts) (string, error) {
 	if toolName == "" {
 		return "", fmt.Errorf("tool name is required")
 	}
@@ -229,7 +245,7 @@ func Run(cwd string, toolName string, args []string, stdinReader io.Reader) (str
 	}
 
 	// 3. Prepare process directory, drain stdin, and write initial meta.json
-	if err := prepareProcessRecord(cwd, procID, procDir, toolName, toolPath, args, stdinReader); err != nil {
+	if err := prepareProcessRecord(cwd, procID, procDir, toolName, toolPath, args, stdinReader, opts); err != nil {
 		return "", err
 	}
 
@@ -242,6 +258,13 @@ func Run(cwd string, toolName string, args []string, stdinReader io.Reader) (str
 	retireOldestTerminals(procBaseDir)
 
 	return procID, nil
+}
+
+func agentDirFor(cwd string, opts RunOpts) string {
+	if opts.AgentDir != "" {
+		return opts.AgentDir
+	}
+	return os.Getenv(AgentDirEnv)
 }
 
 func isTerminal(status string) bool {
@@ -274,20 +297,22 @@ func Describe(cwd string, procID string) (*DescribeInfo, error) {
 	}
 
 	return &DescribeInfo{
-		ID:         procID,
-		Tool:       meta.Tool,
-		ToolPath:   meta.ToolPath,
-		Args:       meta.Args,
-		Cwd:        meta.Cwd,
-		Status:     liveness.Status,
-		PID:        liveness.PID,
-		PGID:       liveness.PGID,
-		ExitCode:   liveness.ExitCode,
-		StartedAt:  meta.StartedAt,
-		Notified:   meta.Notified,
-		StdoutFile: filepath.Join(procDir, StdoutFileName),
-		StderrFile: filepath.Join(procDir, StderrFileName),
-		StdinFile:  stdinFile,
+		ID:          procID,
+		Tool:        meta.Tool,
+		ToolPath:    meta.ToolPath,
+		Args:        meta.Args,
+		Cwd:         meta.Cwd,
+		Status:      liveness.Status,
+		PID:         liveness.PID,
+		PGID:        liveness.PGID,
+		ExitCode:    liveness.ExitCode,
+		StartedAt:   meta.StartedAt,
+		Notified:    meta.Notified,
+		StdoutFile:  filepath.Join(procDir, StdoutFileName),
+		StderrFile:  filepath.Join(procDir, StderrFileName),
+		StdinFile:   stdinFile,
+		RearmedFrom: meta.RearmedFrom,
+		RearmCount:  meta.RearmCount,
 	}, nil
 }
 

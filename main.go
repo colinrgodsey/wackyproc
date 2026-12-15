@@ -281,6 +281,9 @@ records; without, prints a human-readable block per record.`,
 				fmt.Printf("ToolPath:  %s\n", info.ToolPath)
 			}
 			fmt.Printf("Status:    %s\n", info.Status)
+			if info.RearmedFrom != "" {
+				fmt.Printf("Rearmed:   %s (count %d)\n", info.RearmedFrom, info.RearmCount)
+			}
 			fmt.Printf("PID:       %s\n", pidStr)
 			if info.PGID > 0 {
 				fmt.Printf("PGID:      %d\n", info.PGID)
@@ -326,6 +329,28 @@ Unknown ids and non-terminal records exit non-zero.`,
 			dir = cwd
 		}
 		return proc.WakeFailed(dir, code)
+	},
+}
+
+var rearmCmd = &cobra.Command{
+	Use:   "rearm <proc_id>",
+	Short: "Start a new job from a finished one (same tool, args, cwd, agent folder)",
+	Long: `Starts a new job from a finished record: same tool, args, cwd and agent folder.
+The tool is resolved again from <cwd>/tools/<tool>, so a job whose tool has been
+unlinked since is refused. The new record carries rearmed_from and rearm_count;
+the old record is left alone. Only finished jobs can be rearmed.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return fmt.Errorf("failed to get current working directory: %w", err)
+		}
+		id, err := proc.Rearm(cwd, args[0])
+		if err != nil {
+			return err
+		}
+		fmt.Println(id)
+		return nil
 	},
 }
 
@@ -543,6 +568,7 @@ func init() {
 	rootCmd.AddCommand(describeCmd)
 	rootCmd.AddCommand(waitCmd)
 	rootCmd.AddCommand(getCmd)
+	rootCmd.AddCommand(rearmCmd)
 	rootCmd.AddCommand(wakeFailedCmd)
 	wakeFailedCmd.Flags().Int("exit", 1, "exit code the wake hook observed")
 	rootCmd.AddCommand(peekCmd)
