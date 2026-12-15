@@ -69,7 +69,20 @@ fi
 # a2a-originated turn needs both gone, not just the modern one.
 # The reply goes nowhere; errors go to this script's stderr, which is the record's
 # hook.log, so a wake that fails leaves a line there instead of vanishing.
-env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN \
-	"$wackypub_bin" agent prompt "$agent_id" "$notice" >/dev/null &
+# The prompt runs in a background subshell so the hook returns at once; the subshell waits
+# for it and, on a non-zero exit, hands the job back to pending with wake-failed so the next
+# end-of-turn piggyback (or idle wake) can surface it again.
+# The waiter writes to the record's hook.log explicitly so a closed or redirected stdout
+# cannot SIGPIPE it, and it is backgrounded so this hook returns at once.
+record_dir=$(dirname "$WACKYPROC_STDOUT_FILE")
+# setsid keeps the waiter alive after this hook exits; its output goes to the record's
+# hook.log explicitly so a closed stdout cannot SIGPIPE it.
+setsid sh -c '
+	env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN "$0" agent prompt "$1" "$2" >/dev/null
+	code=$?
+	if [ "$code" -ne 0 ]; then
+		"$3" wake-failed --exit "$code" "$4"
+	fi
+' "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1 &
 
 exit 0
