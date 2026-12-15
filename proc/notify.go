@@ -234,8 +234,18 @@ func hookEnv(meta Meta, status string, exitCode *int, procDir, noticePath string
 		HookEnvStderrFile + "=" + filepath.Join(procDir, StderrFileName),
 		HookEnvNoticeFile + "=" + noticePath,
 	}
-	if bin, err := os.Executable(); err == nil {
+	bin := os.Getenv(HookEnvBin)
+	if bin == "" {
+		if ex, err := os.Executable(); err == nil {
+			bin = ex
+		}
+	}
+	if bin != "" {
 		env = append(env, HookEnvBin+"="+bin)
+	}
+	// WACKYPUB_BIN lets an operator (or a test) point the wake hook at a specific wackypub.
+	if bin := os.Getenv("WACKYPUB_BIN"); bin != "" {
+		env = append(env, "WACKYPUB_BIN="+bin)
 	}
 	return env, filepath.Join(procDir, hookLogFileName)
 }
@@ -274,6 +284,29 @@ func appendHookLog(logPath, line string) {
 	}
 	defer f.Close()
 	fmt.Fprintln(f, line)
+}
+
+// WakeFailed returns a terminal record to pending after its wake hook failed, and leaves the
+// verdict in hook.log. notified goes back to false with the same atomic write MarkNotified
+// uses, so the next end-of-turn piggyback (or idle wake) can surface the job again.
+func WakeFailed(procDir string, exitCode int) error {
+	meta, err := readMeta(procDir)
+	if err != nil {
+		return err
+	}
+	status, _, ok := statusFromMarkers(procDir)
+	if !ok {
+		status, _, ok = statusFromExitCode(procDir)
+	}
+	if !ok || !isTerminal(status) {
+		return fmt.Errorf("job %s is not terminal: nothing to return to pending", meta.ID)
+	}
+	meta.Notified = false
+	if err := writeMeta(procDir, meta); err != nil {
+		return err
+	}
+	appendHookLog(filepath.Join(procDir, hookLogFileName), fmt.Sprintf("wake failed (exit %d), returned to pending", exitCode))
+	return nil
 }
 
 // MarkNotified records that this job's completion has been surfaced to its owning agent. It

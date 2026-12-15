@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -306,6 +307,28 @@ records; without, prints a human-readable block per record.`,
 	},
 }
 
+var wakeFailedCmd = &cobra.Command{
+	Use:   "wake-failed <proc_id>",
+	Short: "Return a terminal job to pending after its wake hook failed",
+	Long: `Sets notified back to false for a terminal record and appends the failure to the
+record's hook.log, so the next end-of-turn piggyback or idle wake surfaces it again.
+Unknown ids and non-terminal records exit non-zero.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		code, _ := cmd.Flags().GetInt("exit")
+		cwd, err := os.Getwd()
+		if err != nil {
+			return fmt.Errorf("failed to get current working directory: %w", err)
+		}
+		dir := filepath.Join(cwd, proc.ProcDirName, args[0])
+		if _, err := os.Stat(dir); err != nil && filepath.Base(cwd) == proc.ProcDirName {
+			// The hook runs with cwd inside the record dir; the record is cwd itself.
+			dir = cwd
+		}
+		return proc.WakeFailed(dir, code)
+	},
+}
+
 var getCmd = &cobra.Command{
 	Use:   "get <proc_id>",
 	Short: "Get stdout and stderr output for a background process",
@@ -520,6 +543,8 @@ func init() {
 	rootCmd.AddCommand(describeCmd)
 	rootCmd.AddCommand(waitCmd)
 	rootCmd.AddCommand(getCmd)
+	rootCmd.AddCommand(wakeFailedCmd)
+	wakeFailedCmd.Flags().Int("exit", 1, "exit code the wake hook observed")
 	rootCmd.AddCommand(peekCmd)
 	rootCmd.AddCommand(stopCmd)
 	rootCmd.AddCommand(killCmd)
