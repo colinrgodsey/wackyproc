@@ -2,7 +2,7 @@
 # EXAMPLE, NOT PRODUCT: a wackyproc watcher example. Copy it, set PR_WATCH_REPOS
 # and PR_WATCH_LOGIN, and run it; it assumes nothing about your workspace.
 #
-Run as a wackyproc background job. The watched repositories and the GitHub
+"""Run as a wackyproc background job. The watched repositories and the GitHub
 login come from --repos/--login or PR_WATCH_REPOS/PR_WATCH_LOGIN; there is no
 default, and the job refuses to start without them. The token never appears in
 argv: it comes from --token-file (0600) or from `gh auth token`.
