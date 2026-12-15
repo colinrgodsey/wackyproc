@@ -2,7 +2,6 @@ package proc
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 )
 
@@ -24,23 +23,15 @@ func Rearm(cwd, id string) (string, error) {
 	if !isTerminal(lv.Status) {
 		return "", fmt.Errorf("job %s is still running (%s): rearm only finished jobs", id, lv.Status)
 	}
-	toolPath := filepath.Join(meta.Cwd, "tools", meta.Tool)
-	if st, err := os.Lstat(toolPath); err != nil || st.Mode()&0o111 == 0 {
-		return "", fmt.Errorf("tool %q is no longer executable at %s: rearm refuses", meta.Tool, toolPath)
-	}
-	newID, err := Run(meta.Cwd, meta.Tool, meta.Args, nil)
-	if err != nil {
+	// Resolve the tool the way run does; an unlinked tool refuses instead of running stale.
+	if _, err := ResolveToolPath(meta.Cwd, meta.Tool); err != nil {
 		return "", err
 	}
-	newDir := filepath.Join(cwd, ProcDirName, newID)
-	nmeta, err := readMeta(newDir)
-	if err != nil {
-		return "", err
-	}
-	nmeta.RearmedFrom = id
-	nmeta.RearmCount = meta.RearmCount + 1
-	if err := writeMeta(newDir, nmeta); err != nil {
-		return "", err
-	}
-	return newID, nil
+	// The lineage goes into the INITIAL meta.json so nothing rewrites the record after the
+	// job starts and races MarkNotified or wake-failed.
+	return RunWithOptions(meta.Cwd, meta.Tool, meta.Args, nil, RunOpts{
+		AgentDir:    meta.AgentDir,
+		RearmedFrom: id,
+		RearmCount:  meta.RearmCount + 1,
+	})
 }
