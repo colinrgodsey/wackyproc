@@ -61,6 +61,10 @@ type Meta struct {
 	// any path: a manual get/wait read, the idle wake, or the end-of-turn piggyback. It is
 	// the single guard against surfacing the same completion twice.
 	Notified bool `json:"notified,omitempty"`
+	// RearmedFrom is the id of the finished job this one was rearmed from, empty otherwise.
+	RearmedFrom string `json:"rearmed_from,omitempty"`
+	// RearmCount is how many times this job has been rearmed from its ancestor.
+	RearmCount int `json:"rearm_count,omitempty"`
 }
 
 // ProcessInfo represents the user-visible status of a process. Args is deliberately
@@ -79,6 +83,9 @@ type ProcessInfo struct {
 	// Notified mirrors Meta.Notified: operators and hook scripts decide what still needs
 	// surfacing from list output, so the flag has to be visible there.
 	Notified bool `json:"notified,omitempty"`
+	// RearmedFrom and RearmCount mirror meta.json so describe shows the rearm lineage.
+	RearmedFrom string `json:"rearmed_from,omitempty"`
+	RearmCount  int    `json:"rearm_count,omitempty"`
 }
 
 // DescribeInfo is the full-detail view of ONE process record, served by Describe and the
@@ -101,4 +108,7 @@ type DescribeInfo struct {
 	// Notified mirrors Meta.Notified: operators and hook scripts decide what still needs
 	// surfacing from list output, so the flag has to be visible there.
 	Notified bool `json:"notified,omitempty"`
+	// RearmedFrom and RearmCount mirror meta.json so describe shows the rearm lineage.
+	RearmedFrom string `json:"rearmed_from,omitempty"`
+	RearmCount  int    `json:"rearm_count,omitempty"`
 }
