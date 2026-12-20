@@ -80,17 +80,17 @@ if [ "${WAKE_SYNC:-0}" = "1" ]; then
 		env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_PROC_DIR "$1" agent prompt "$2" "$3" >/dev/null
 		code=$?
 		if [ "$code" -ne 0 ]; then
-			"$4" wake-failed --force --exit "$code" "$5"
+			"$4" wake-failed --force --dir "$6" --exit "$code" "$5"
 		fi
-	' waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1
+	' waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" "$record_dir" >>"$record_dir/hook.log" 2>&1
 else
 	setsid sh -c '
 		env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_PROC_DIR "$1" agent prompt "$2" "$3" >/dev/null
 		code=$?
 		if [ "$code" -ne 0 ]; then
-			"$4" wake-failed --force --exit "$code" "$5"
+			"$4" wake-failed --force --dir "$6" --exit "$code" "$5"
 		fi
-	' waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1 &
+	' waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" "$record_dir" >>"$record_dir/hook.log" 2>&1 &
 fi
 
 exit 0

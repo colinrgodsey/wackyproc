@@ -335,6 +335,9 @@ Unknown ids and non-terminal records exit non-zero.`,
 			// The hook runs with cwd inside the record dir; the record is cwd itself.
 			dir = cwd
 		}
+		if d, _ := cmd.Flags().GetString("dir"); d != "" {
+			dir = d
+		}
 		if ev > 0 {
 			return proc.ReturnEventPending(dir, ev)
 		}
@@ -628,6 +631,7 @@ func init() {
 	rootCmd.AddCommand(notifyCmd)
 	rootCmd.AddCommand(wakeFailedCmd)
 	wakeFailedCmd.Flags().Int("exit", 1, "exit code the wake hook observed")
+	wakeFailedCmd.Flags().String("dir", "", "record directory to write the verdict into (hook passes it)")
 	wakeFailedCmd.Flags().Bool("force", false, "accept a job whose exit marker has not landed yet")
 	wakeFailedCmd.Flags().Int("event", 0, "event number to return to pending instead of the job")
 	rootCmd.AddCommand(peekCmd)
