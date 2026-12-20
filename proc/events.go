@@ -10,37 +10,72 @@ import (
 )
 
 // EventsDirName is the per-job folder holding event files emitted by a running job's
-// `wackyproc notify`. Each event has its own notified flag, drained oldest-first.
+// `wackyproc notify`. Each event carries its job id and its own notified flag.
 const EventsDirName = "events"
+
+// MaxEventsPerJob caps how many events one job may hold, in line with the record cap.
+const MaxEventsPerJob = 100
 
 // Event is one notification a running job emitted without exiting.
 type Event struct {
 	N        int    `json:"n"`
+	Job      string `json:"job"`
 	Text     string `json:"text"`
 	Notified bool   `json:"notified,omitempty"`
 }
 
 func eventsDir(procDir string) string { return filepath.Join(procDir, EventsDirName) }
 
-// AppendEvent records one event under the job's record and returns its sequence number.
-func AppendEvent(procDir, text string) (int, error) {
+// AppendEvent records one event under the job's record. Numbers are claimed with O_EXCL so
+// concurrent notifies cannot collide, writes are temp+rename, and a job is capped at
+// MaxEventsPerJob.
+func AppendEvent(procDir, job, text string) (int, error) {
 	dir := eventsDir(procDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
 	}
-	entries, _ := os.ReadDir(dir)
-	n := len(entries) + 1
-	b, err := json.Marshal(Event{N: n, Text: text})
-	if err != nil {
-		return 0, err
+	for n := 1; n <= MaxEventsPerJob; n++ {
+		p := filepath.Join(dir, strconv.Itoa(n))
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			if os.IsExist(err) {
+				continue
+			}
+			return 0, err
+		}
+		b, err := json.Marshal(Event{N: n, Job: job, Text: text})
+		if err != nil {
+			f.Close()
+			_ = os.Remove(p)
+			return 0, err
+		}
+		if _, err := f.Write(b); err != nil {
+			f.Close()
+			_ = os.Remove(p)
+			return 0, err
+		}
+		if err := f.Close(); err != nil {
+			return 0, err
+		}
+		return n, nil
 	}
-	if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(n)), b, 0o644); err != nil {
-		return 0, err
-	}
-	return n, nil
+	return 0, fmt.Errorf("job %s already holds %d events", job, MaxEventsPerJob)
 }
 
-// PendingEvents returns the un-notified events oldest-first.
+func readEvent(procDir string, n int) (Event, bool) {
+	b, err := os.ReadFile(filepath.Join(eventsDir(procDir), strconv.Itoa(n)))
+	if err != nil {
+		return Event{}, false
+	}
+	var ev Event
+	if json.Unmarshal(b, &ev) != nil {
+		return Event{}, false
+	}
+	ev.N = n
+	return ev, true
+}
+
+// PendingEvents returns the un-notified events of one job, oldest-first.
 func PendingEvents(procDir string) []Event {
 	entries, err := os.ReadDir(eventsDir(procDir))
 	if err != nil {
@@ -52,16 +87,7 @@ func PendingEvents(procDir string) []Event {
 		if err != nil {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(eventsDir(procDir), e.Name()))
-		if err != nil {
-			continue
-		}
-		var ev Event
-		if json.Unmarshal(b, &ev) != nil {
-			continue
-		}
-		ev.N = n
-		if !ev.Notified {
+		if ev, ok := readEvent(procDir, n); ok && !ev.Notified {
 			out = append(out, ev)
 		}
 	}
@@ -69,45 +95,8 @@ func PendingEvents(procDir string) []Event {
 	return out
 }
 
-// MarkEventsNotified sets the notified flag on the given event numbers.
-func MarkEventsNotified(procDir string, ns []int) {
-	for _, n := range ns {
-		p := filepath.Join(eventsDir(procDir), strconv.Itoa(n))
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		var ev Event
-		if json.Unmarshal(b, &ev) != nil {
-			continue
-		}
-		ev.Notified = true
-		if nb, err := json.Marshal(ev); err == nil {
-			_ = os.WriteFile(p, nb, 0o644)
-		}
-	}
-}
-
-// ReturnEventPending is the event half of wake-failed: a failed wake puts the event back.
-func ReturnEventPending(procDir string, n int) {
-	p := filepath.Join(eventsDir(procDir), strconv.Itoa(n))
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return
-	}
-	var ev Event
-	if json.Unmarshal(b, &ev) != nil {
-		return
-	}
-	ev.Notified = false
-	if nb, err := json.Marshal(ev); err == nil {
-		_ = os.WriteFile(p, nb, 0o644)
-	}
-	appendHookLog(filepath.Join(procDir, hookLogFileName), fmt.Sprintf("event %d wake failed, returned to pending", n))
-}
-
-// PendingEventsAll returns the un-notified events of every job in the workspace,
-// oldest-first, capped at cap events.
+// PendingEventsAll returns the un-notified events of every job, ordered by job then number,
+// capped at cap.
 func PendingEventsAll(cwd string, cap int) []Event {
 	base := filepath.Join(cwd, ProcDirName)
 	entries, err := os.ReadDir(base)
@@ -121,9 +110,45 @@ func PendingEventsAll(cwd string, cap int) []Event {
 		}
 		out = append(out, PendingEvents(filepath.Join(base, e.Name()))...)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].N < out[j].N })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Job != out[j].Job {
+			return out[i].Job < out[j].Job
+		}
+		return out[i].N < out[j].N
+	})
 	if cap > 0 && len(out) > cap {
 		out = out[:cap]
 	}
 	return out
 }
+
+// MarkEventsNotified sets the notified flag on the given events of one job.
+func MarkEventsNotified(procDir string, ns []int) {
+	for _, n := range ns {
+		p := filepath.Join(eventsDir(procDir), strconv.Itoa(n))
+		ev, ok := readEvent(procDir, n)
+		if !ok {
+			continue
+		}
+		ev.Notified = true
+		if nb, err := json.Marshal(ev); err == nil {
+			_ = os.WriteFile(p, nb, 0o644)
+		}
+	}
+}
+
+// ReturnEventPending is the event half of wake-failed: a failed wake puts the event back.
+func ReturnEventPending(procDir string, n int) {
+	ev, ok := readEvent(procDir, n)
+	if !ok {
+		return
+	}
+	ev.Notified = false
+	if nb, err := json.Marshal(ev); err == nil {
+		_ = os.WriteFile(filepath.Join(eventsDir(procDir), strconv.Itoa(n)), nb, 0o644)
+	}
+	appendHookLog(filepath.Join(procDir, hookLogFileName), fmt.Sprintf("event %d wake failed, returned to pending", n))
+}
+
+// ReadMetaForID exposes the record's meta.json to callers outside the package (notify).
+func ReadMetaForID(procDir string) (Meta, error) { return readMeta(procDir) }

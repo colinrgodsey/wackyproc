@@ -364,11 +364,16 @@ from the argument or, when absent, from stdin.`,
 		if text == "" {
 			return fmt.Errorf("notify: empty event text")
 		}
-		n, err := proc.AppendEvent(filepath.Join(cwd, proc.ProcDirName, id), text)
+		procDir := filepath.Join(cwd, proc.ProcDirName, id)
+		n, err := proc.AppendEvent(procDir, id, text)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("event %d recorded\n", n)
+		// An idle agent is woken by the event now, while the job keeps running.
+		if meta, err := proc.ReadMetaForID(procDir); err == nil {
+			_ = proc.MaybeFireEventHooks(meta, procDir)
+		}
 		return nil
 	},
 }
