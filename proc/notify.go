@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
@@ -189,6 +190,11 @@ func MaybeFireCompletionHooks(meta Meta, procDir string) HookFireResult {
 	if liveness, err := CheckLiveness(procDir, &meta); err == nil {
 		status = liveness.Status
 		exitCode = liveness.ExitCode
+		// The exit marker is what wake-failed and every later reader treat as terminal;
+		// write it before the hooks fire so a failed wake can return the job.
+		if exitCode != nil {
+			_ = writeRecord(procDir, ExitCodeFileName, strconv.Itoa(*exitCode)+"\n")
+		}
 	}
 
 	notice := CompletionNotice(meta)
@@ -300,16 +306,18 @@ func appendHookLog(logPath, line string) {
 // WakeFailed returns a terminal record to pending after its wake hook failed, and leaves the
 // verdict in hook.log. notified goes back to false with the same atomic write MarkNotified
 // uses, so the next end-of-turn piggyback (or idle wake) can surface the job again.
-func WakeFailed(procDir string, exitCode int) error {
+func WakeFailed(procDir string, exitCode int, force bool) error {
 	meta, err := readMeta(procDir)
 	if err != nil {
 		return err
 	}
-	status, _, ok := statusFromMarkers(procDir)
+	// The exit marker is the authority: a job whose process is still being reaped still
+	// has a recorded exit code, and wake-failed must accept it.
+	status, _, ok := statusFromExitCode(procDir)
 	if !ok {
-		status, _, ok = statusFromExitCode(procDir)
+		status, _, ok = statusFromMarkers(procDir)
 	}
-	if !ok || !isTerminal(status) {
+	if !force && (!ok || !isTerminal(status)) {
 		return fmt.Errorf("job %s is not terminal: nothing to return to pending", meta.ID)
 	}
 	meta.Notified = false
@@ -506,4 +514,12 @@ func DiscoverEventHooks(agentDir string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func pidAlive(pid int) bool {
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return proc.Signal(syscall.Signal(0)) == nil
 }
