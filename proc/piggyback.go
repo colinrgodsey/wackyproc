@@ -97,8 +97,9 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 	if err != nil {
 		return PiggybackResult{Skipped: fmt.Sprintf("cannot read process records: %v", err)}
 	}
-	if len(pending) == 0 {
-		return PiggybackResult{Skipped: "no un-notified completed jobs"}
+	events := PendingEventsAll(cwd, 100)
+	if len(pending) == 0 && len(events) == 0 {
+		return PiggybackResult{Skipped: "no un-notified completed jobs or events"}
 	}
 	if !payload.CanContinue {
 		return PiggybackResult{Skipped: fmt.Sprintf(
@@ -114,14 +115,19 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 		}
 		surfaced = append(surfaced, p.ID)
 	}
-	if len(surfaced) == 0 {
-		return PiggybackResult{Skipped: "no pending job could be marked, nothing handed over"}
+	if len(surfaced) == 0 && len(events) == 0 {
+		return PiggybackResult{Skipped: "nothing could be handed over"}
+	}
+	for _, ev := range events {
+		if err := MarkEventsNotified(filepath.Join(cwd, ProcDirName, ev.Job), []int{ev.N}); err != nil {
+			fmt.Fprintf(stderr, "warning: piggyback could not mark event %d: %v\n", ev.N, err)
+		}
 	}
 	return PiggybackResult{
 		Output: HookOutput{Action: &HookAction{
 			Type:   endOfTurnContinuationType,
 			Reason: "wackyproc-piggyback",
-			Output: PiggybackReport(pending, surfaced),
+			Output: PiggybackReport(pending, surfaced) + EventReport(events),
 		}},
 		Surfaced: surfaced,
 	}
@@ -137,7 +143,9 @@ func PiggybackReport(pending []ProcessInfo, surfaced []string) string {
 		surfacedSet[id] = true
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[wackyproc] %d background job(s) you started finished while this turn was running, and this turn continues to handle them.\n", len(pending))
+	if len(pending) > 0 {
+		fmt.Fprintf(&b, "[wackyproc] %d background job(s) you started finished while this turn was running, and this turn continues to handle them.\n", len(pending))
+	}
 	for i, p := range pending {
 		tool := p.Tool
 		if tool == "" {
@@ -170,4 +178,16 @@ func WriteHookOutput(w io.Writer, out HookOutput) error {
 	}
 	_, err = fmt.Fprintln(w, string(data))
 	return err
+}
+
+// EventReport renders pending events oldest-first for the continuation turn.
+func EventReport(events []Event) string {
+	if len(events) == 0 {
+		return ""
+	}
+	out := "\nEvents from running jobs:\n"
+	for _, ev := range events {
+		out += fmt.Sprintf("- [wackyproc event] %s: %s\n", ev.Job, ev.Text)
+	}
+	return out
 }

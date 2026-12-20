@@ -281,6 +281,9 @@ records; without, prints a human-readable block per record.`,
 				fmt.Printf("ToolPath:  %s\n", info.ToolPath)
 			}
 			fmt.Printf("Status:    %s\n", info.Status)
+			if info.EventsPending > 0 {
+				fmt.Printf("Events:    %d pending\n", info.EventsPending)
+			}
 			if info.RearmedFrom != "" {
 				fmt.Printf("Rearmed:   %s (count %d)\n", info.RearmedFrom, info.RearmCount)
 			}
@@ -319,16 +322,68 @@ Unknown ids and non-terminal records exit non-zero.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		code, _ := cmd.Flags().GetInt("exit")
+		ev, _ := cmd.Flags().GetInt("event")
 		cwd, err := os.Getwd()
 		if err != nil {
 			return fmt.Errorf("failed to get current working directory: %w", err)
 		}
 		dir := filepath.Join(cwd, proc.ProcDirName, args[0])
-		if _, err := os.Stat(dir); err != nil && filepath.Base(cwd) == proc.ProcDirName {
+		if pd := os.Getenv("WACKYPROC_PROC_DIR"); pd != "" {
+			dir = pd
+		} else if _, err := os.Stat(dir); err != nil && filepath.Base(filepath.Dir(cwd)) == proc.ProcDirName {
 			// The hook runs with cwd inside the record dir; the record is cwd itself.
 			dir = cwd
 		}
+		if ev > 0 {
+			return proc.ReturnEventPending(dir, ev)
+		}
 		return proc.WakeFailed(dir, code)
+	},
+}
+
+var notifyCmd = &cobra.Command{
+	Use:   "notify [text]",
+	Short: "Emit an event from a running job without exiting",
+	Long: `Records an event under the running job's record so the idle wake or the end-of-turn
+piggyback delivers it while the job keeps running. The job id comes from
+WACKYPROC_ID, which the supervisor sets; outside a job notify refuses. Text comes
+from the argument or, when absent, from stdin.`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id := os.Getenv("WACKYPROC_ID")
+		if id == "" {
+			return fmt.Errorf("notify: not running inside a job (WACKYPROC_ID is unset)")
+		}
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		text := strings.Join(args, " ")
+		if text == "" {
+			b, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return err
+			}
+			text = strings.TrimSpace(string(b))
+		}
+		if text == "" {
+			return fmt.Errorf("notify: empty event text")
+		}
+		procDir := os.Getenv("WACKYPROC_PROC_DIR")
+		if procDir == "" {
+			procDir = filepath.Join(cwd, proc.ProcDirName, id)
+		}
+		n, err := proc.AppendEvent(procDir, id, text)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("event %d recorded\n", n)
+		// An idle agent is woken by the event now, while the job keeps running.
+		if meta, err := proc.ReadMetaForID(procDir); err == nil {
+			if res := proc.MaybeFireEventHooks(meta, procDir); res.Skipped != "" && !res.Quiet {
+				fmt.Fprintf(os.Stderr, "notify: %s\n", res.Skipped)
+			}
+		}
+		return nil
 	},
 }
 
@@ -569,8 +624,10 @@ func init() {
 	rootCmd.AddCommand(waitCmd)
 	rootCmd.AddCommand(getCmd)
 	rootCmd.AddCommand(rearmCmd)
+	rootCmd.AddCommand(notifyCmd)
 	rootCmd.AddCommand(wakeFailedCmd)
 	wakeFailedCmd.Flags().Int("exit", 1, "exit code the wake hook observed")
+	wakeFailedCmd.Flags().Int("event", 0, "event number to return to pending instead of the job")
 	rootCmd.AddCommand(peekCmd)
 	rootCmd.AddCommand(stopCmd)
 	rootCmd.AddCommand(killCmd)

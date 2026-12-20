@@ -111,4 +111,6 @@ type DescribeInfo struct {
 	// RearmedFrom and RearmCount mirror meta.json so describe shows the rearm lineage.
 	RearmedFrom string `json:"rearmed_from,omitempty"`
 	RearmCount  int    `json:"rearm_count,omitempty"`
+	// EventsPending is the count of un-notified events a running job has emitted.
+	EventsPending int `json:"events_pending,omitempty"`
 }

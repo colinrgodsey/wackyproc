@@ -382,3 +382,105 @@ func markReadNotified(cwd string, ids []string) {
 		_ = MarkNotified(procDir)
 	}
 }
+
+// MaybeFireEventHooks is the idle-wake gate for events: when the agent is idle and the job
+// has un-notified events, the on-proc-event hooks run with the event text as the notice.
+func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
+	ev := PendingEvents(procDir)
+	if len(ev) == 0 {
+		return HookFireResult{Quiet: true}
+	}
+	agentDir := meta.AgentFolder()
+	if agentDir == "" {
+		return HookFireResult{Skipped: errNoAgentDir.Error(), Quiet: true}
+	}
+	scripts, err := DiscoverEventHooks(agentDir)
+	if err != nil {
+		return HookFireResult{Skipped: err.Error()}
+	}
+	if len(scripts) == 0 {
+		return HookFireResult{Skipped: "no " + EventHookEvent + " hooks registered", Quiet: true}
+	}
+	busy, err := SessionLockBusy(agentDir)
+	if err != nil {
+		return HookFireResult{Skipped: fmt.Sprintf("session lock probe failed: %v", err)}
+	}
+	if busy {
+		return HookFireResult{Skipped: "agent is mid-turn: event wake skipped rather than queued"}
+	}
+	text := ""
+	for _, e := range ev {
+		if text != "" {
+			text += "\n"
+		}
+		text += "[wackyproc event] " + e.Job + ": " + e.Text
+	}
+	noticePath := filepath.Join(procDir, "event-notice.txt")
+	if err := os.WriteFile(noticePath, []byte(text), 0o644); err != nil {
+		return HookFireResult{Skipped: fmt.Sprintf("cannot write event notice: %v", err)}
+	}
+	status := StatusRunning
+	if lv, err := CheckLiveness(procDir, &meta); err == nil {
+		status = lv.Status
+	}
+	nums := make([]string, 0, len(ev))
+	for _, e := range ev {
+		nums = append(nums, strconv.Itoa(e.N))
+	}
+	env, logPath := hookEnv(meta, status, nil, procDir, noticePath)
+	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
+	// Mark FIRST under the same claim pattern, then start the hooks; a hook that fails to
+	// start puts its events back so a later turn can still deliver them.
+	if err := MarkEventsNotified(procDir, eventNums(ev)); err != nil {
+		appendHookLog(logPath, fmt.Sprintf("could not mark events notified: %v", err))
+	}
+	fired := make([]string, 0, len(scripts))
+	for _, script := range scripts {
+		if err := startHookDetached(script, env, text, logPath); err != nil {
+			appendHookLog(logPath, fmt.Sprintf("script %s could not start: %v", script, err))
+			continue
+		}
+		fired = append(fired, script)
+	}
+	if len(fired) == 0 {
+		for _, e := range ev {
+			_ = ReturnEventPending(procDir, e.N)
+		}
+		return HookFireResult{Skipped: "no event hook script could be started"}
+	}
+	return HookFireResult{Fired: fired}
+}
+
+const EventHookEvent = "on-proc-event"
+
+func eventNums(ev []Event) []int {
+	out := make([]int, 0, len(ev))
+	for _, e := range ev {
+		out = append(out, e.N)
+	}
+	return out
+}
+
+// DiscoverEventHooks lists executable scripts in <agentDir>/hooks/on-proc-event/.
+func DiscoverEventHooks(agentDir string) ([]string, error) {
+	dir := filepath.Join(agentDir, "hooks", EventHookEvent)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if st, err := os.Stat(p); err == nil && st.Mode()&0o111 != 0 {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}

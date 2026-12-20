@@ -82,6 +82,7 @@ SIGKILL of the whole process group).
 | Script | Event | Owner | Purpose |
 |---|---|---|---|
 | `examples/hooks/pre-run-command/10-auto-defer` | `pre-run-command` | `wackypub` | Defers qualifying `run_command` tool calls into `wackyproc run` background jobs according to `WACKYPROC_AUTODEFER_POLICY`. |
+| `examples/hooks/on-proc-event/10-wake-agent` | `on-proc-event` | `wackyproc` | Wakes the owning agent when a RUNNING job emits an event via `wackyproc notify`, without the job exiting; a failed wake returns the events with `wake-failed --event`. |
 | `examples/hooks/on-proc-complete/10-wake-agent` | `on-proc-complete` | `wackyproc` | Wakes an **idle** owning agent with a fresh turn when a background job finishes (`session.lock` free; skips when busy). |
 | `examples/hooks/end-of-turn/20-wackyproc-piggyback` | `end-of-turn` | `wackypub` | Piggybacks un-notified completions that finished while the agent was mid-turn onto an end-of-turn continuation (`wackyproc end-of-turn`). |
 
