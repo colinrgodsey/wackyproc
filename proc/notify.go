@@ -275,7 +275,7 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 	base := os.Environ()
 	kept := base[:0]
 	for _, e := range base {
-		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_SUPERVISE_ENTRYPOINT=") {
+		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_SUPERVISE_ENTRYPOINT=") || strings.HasPrefix(e, "WACKYPROC_PROC_DIR=") {
 			continue
 		}
 		kept = append(kept, e)
