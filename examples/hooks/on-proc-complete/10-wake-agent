@@ -29,8 +29,6 @@
 #      fresh top-level turn, not a nested call - which is why this script uses neither
 #      prompt --async nor WACKYPROC_SUPERVISED.
 
-set -eu
-
 if [ "${WACKYPROC_PROC_ID:-}" = "" ] || [ "${WACKYPROC_AGENT_DIR:-}" = "" ]; then
 	exit 0
 fi
