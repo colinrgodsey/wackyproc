@@ -283,16 +283,18 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 	cmd.Env = append(kept, env...)
 	// A strings.Reader stdin is copied by a goroutine that never runs when the hook exits
 	// right after Start(); hand the notice as a FILE so the child reads it directly.
-	noticePath := filepath.Join(filepath.Dir(logPath), "hook-notice")
-	if err := os.WriteFile(noticePath, []byte(notice), 0o644); err == nil {
-		if nf, err := os.Open(noticePath); err == nil {
-			cmd.Stdin = nf
-			defer nf.Close()
-		}
+	// Each hook gets its own notice file (pid suffix) so sibling and concurrent hooks never
+	// share or overwrite one; there is no silent strings.Reader fallback.
+	noticePath := filepath.Join(filepath.Dir(logPath), fmt.Sprintf("hook-notice.%d", os.Getpid()))
+	if err := os.WriteFile(noticePath, []byte(notice), 0o644); err != nil {
+		return fmt.Errorf("write hook notice: %w", err)
 	}
-	if cmd.Stdin == nil {
-		cmd.Stdin = strings.NewReader(notice)
+	nf, err := os.Open(noticePath)
+	if err != nil {
+		return fmt.Errorf("open hook notice: %w", err)
 	}
+	cmd.Stdin = nf
+	defer nf.Close()
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	detachProcess(cmd)
