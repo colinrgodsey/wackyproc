@@ -263,7 +263,18 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 
 	cmd := exec.Command(script)
 	cmd.Dir = filepath.Dir(logPath)
-	cmd.Env = append(os.Environ(), env...)
+	// A hook never inherits the job variables: WACKYPROC_ID/PROC_DIR point at the supervisor's
+	// view, and Supervised attests the SUPERVISOR, not the hook. Strip them from the inherited
+	// environment so every hook, not just the example, is safe.
+	base := os.Environ()
+	kept := base[:0]
+	for _, e := range base {
+		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_PROC_DIR=") {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	cmd.Env = append(kept, env...)
 	cmd.Stdin = strings.NewReader(notice)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -428,6 +439,17 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 		nums = append(nums, strconv.Itoa(e.N))
 	}
 	env, logPath := hookEnv(meta, status, nil, procDir, noticePath)
+	// No job variables in a hook environment: a hook that reads WACKYPROC_ID or Supervise
+	// would see the SUPERVISOR's, not the job's, and WACKYPROC_PROC_DIR points at the record
+	// the hook already lives in. Strip all three so every hook is safe, not just the example.
+	filtered := env[:0]
+	for _, e := range env {
+		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_PROC_DIR=") {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	env = filtered
 	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
 	// Mark FIRST under the same claim pattern, then start the hooks; a hook that fails to
 	// start puts its events back so a later turn can still deliver them.

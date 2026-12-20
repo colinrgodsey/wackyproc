@@ -39,6 +39,7 @@ func TestNotifyWakesIdleAgentWhileJobRuns(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("append: %v %d", err, n)
 	}
+	t.Logf("test env WACKYPROC_ID=%q", os.Getenv("WACKYPROC_ID"))
 	res := proc.MaybeFireEventHooks(meta, filepath.Join(cwd, proc.ProcDirName, id))
 	if len(res.Fired) == 0 {
 		t.Fatalf("idle agent not woken: %+v", res)
@@ -263,5 +264,37 @@ func TestEventCapIsPerPending(t *testing.T) {
 	}
 	if _, err := proc.AppendEvent(dir, id, "overflow"); err == nil {
 		t.Fatal("cap not enforced at 100 pending")
+	}
+}
+
+// The event hook environment carries none of the three job variables.
+func TestEventHookEnvHasNoJobVars(t *testing.T) {
+	cwd := setupTestEnv(t)
+	agent := t.TempDir()
+	id := runningJob(t, cwd)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPROC_ROOT"), []byte(""), 0o644)
+	dump := filepath.Join(t.TempDir(), "env.txt")
+	writeEventHook(t, agent, "env | grep -E '^WACKYPROC_(SUPERVISED|ID|PROC_DIR)=' >> \""+dump+"\" || true")
+	meta, err := proc.ReadMetaForID(filepath.Join(cwd, proc.ProcDirName, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.AgentDir = agent
+	_ = dump
+	proc.AppendEvent(filepath.Join(cwd, proc.ProcDirName, id), id, "x")
+	res := proc.MaybeFireEventHooks(meta, filepath.Join(cwd, proc.ProcDirName, id))
+	if len(res.Fired) == 0 {
+		t.Fatalf("hook did not fire: %+v", res)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(dump); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	b, _ := os.ReadFile(dump)
+	if len(b) != 0 {
+		t.Fatalf("hook env leaked job vars: %s", b)
 	}
 }
