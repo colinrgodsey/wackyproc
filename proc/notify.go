@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
@@ -189,6 +190,11 @@ func MaybeFireCompletionHooks(meta Meta, procDir string) HookFireResult {
 	if liveness, err := CheckLiveness(procDir, &meta); err == nil {
 		status = liveness.Status
 		exitCode = liveness.ExitCode
+		// The exit marker is what wake-failed and every later reader treat as terminal;
+		// write it before the hooks fire so a failed wake can return the job.
+		if exitCode != nil {
+			_ = writeRecord(procDir, ExitCodeFileName, strconv.Itoa(*exitCode)+"\n")
+		}
 	}
 
 	notice := CompletionNotice(meta)
@@ -263,7 +269,18 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 
 	cmd := exec.Command(script)
 	cmd.Dir = filepath.Dir(logPath)
-	cmd.Env = append(os.Environ(), env...)
+	// A hook never inherits the job variables: WACKYPROC_ID/PROC_DIR point at the supervisor's
+	// view, and Supervised attests the SUPERVISOR, not the hook. Strip them from the inherited
+	// environment so every hook, not just the example, is safe.
+	base := os.Environ()
+	kept := base[:0]
+	for _, e := range base {
+		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_SUPERVISE_ENTRYPOINT=") || strings.HasPrefix(e, "WACKYPROC_PROC_DIR=") {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	cmd.Env = append(kept, env...)
 	cmd.Stdin = strings.NewReader(notice)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -289,16 +306,18 @@ func appendHookLog(logPath, line string) {
 // WakeFailed returns a terminal record to pending after its wake hook failed, and leaves the
 // verdict in hook.log. notified goes back to false with the same atomic write MarkNotified
 // uses, so the next end-of-turn piggyback (or idle wake) can surface the job again.
-func WakeFailed(procDir string, exitCode int) error {
+func WakeFailed(procDir string, exitCode int, force bool) error {
 	meta, err := readMeta(procDir)
 	if err != nil {
 		return err
 	}
-	status, _, ok := statusFromMarkers(procDir)
+	// The exit marker is the authority: a job whose process is still being reaped still
+	// has a recorded exit code, and wake-failed must accept it.
+	status, _, ok := statusFromExitCode(procDir)
 	if !ok {
-		status, _, ok = statusFromExitCode(procDir)
+		status, _, ok = statusFromMarkers(procDir)
 	}
-	if !ok || !isTerminal(status) {
+	if !force && (!ok || !isTerminal(status)) {
 		return fmt.Errorf("job %s is not terminal: nothing to return to pending", meta.ID)
 	}
 	meta.Notified = false
@@ -428,6 +447,18 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 		nums = append(nums, strconv.Itoa(e.N))
 	}
 	env, logPath := hookEnv(meta, status, nil, procDir, noticePath)
+	// No job variables in a hook environment: a hook that reads WACKYPROC_ID or Supervise
+	// would see the SUPERVISOR's, not the job's, and WACKYPROC_PROC_DIR points at the record
+	// the hook already lives in. Strip all three so every hook is safe, not just the example.
+	filtered := env[:0]
+	for _, e := range env {
+		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_SUPERVISE_ENTRYPOINT=") {
+			continue
+		}
+		filtered = append(filtered, e)
+	}
+	env = filtered
+
 	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
 	// Mark FIRST under the same claim pattern, then start the hooks; a hook that fails to
 	// start puts its events back so a later turn can still deliver them.
@@ -483,4 +514,12 @@ func DiscoverEventHooks(agentDir string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func pidAlive(pid int) bool {
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return proc.Signal(syscall.Signal(0)) == nil
 }

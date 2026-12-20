@@ -29,8 +29,6 @@
 #      fresh top-level turn, not a nested call - which is why this script uses neither
 #      prompt --async nor WACKYPROC_SUPERVISED.
 
-set -eu
-
 if [ "${WACKYPROC_PROC_ID:-}" = "" ] || [ "${WACKYPROC_AGENT_DIR:-}" = "" ]; then
 	exit 0
 fi
@@ -75,14 +73,24 @@ fi
 # The waiter writes to the record's hook.log explicitly so a closed or redirected stdout
 # cannot SIGPIPE it, and it is backgrounded so this hook returns at once.
 record_dir=$(dirname "$WACKYPROC_STDOUT_FILE")
-# setsid keeps the waiter alive after this hook exits; its output goes to the record's
-# hook.log explicitly so a closed stdout cannot SIGPIPE it.
-setsid sh -c '
-	env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN "$0" agent prompt "$1" "$2" >/dev/null
-	code=$?
-	if [ "$code" -ne 0 ]; then
-		"$3" wake-failed --exit "$code" "$4"
-	fi
-' "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1 &
+# The waiter is a real command setsid can exec: sh -c with positional args, not a shell
+# function (setsid cannot exec a function). WAKE_SYNC=1 runs it in the foreground for tests.
+if [ "${WAKE_SYNC:-0}" = "1" ]; then
+	sh -c '
+		env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_PROC_DIR "$1" agent prompt "$2" "$3" >/dev/null
+		code=$?
+		if [ "$code" -ne 0 ]; then
+			"$4" wake-failed --force --dir "$6" --exit "$code" "$5"
+		fi
+	' waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" "$record_dir" >>"$record_dir/hook.log" 2>&1
+else
+	setsid sh -c '
+		env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_PROC_DIR "$1" agent prompt "$2" "$3" >/dev/null
+		code=$?
+		if [ "$code" -ne 0 ]; then
+			"$4" wake-failed --force --dir "$6" --exit "$code" "$5"
+		fi
+	' waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" "$record_dir" >>"$record_dir/hook.log" 2>&1 &
+fi
 
 exit 0

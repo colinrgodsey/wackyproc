@@ -14,6 +14,8 @@ if [ -z "$agent_id" ]; then
 	agent_id=$(basename "$WACKYPROC_AGENT_DIR")
 fi
 
+record_dir=$(dirname "$WACKYPROC_STDOUT_FILE")
+
 # Find the CLI the same way the completion hook does.
 wackypub_bin=${WACKYPUB_BIN:-}
 if [ -z "$wackypub_bin" ]; then
@@ -29,8 +31,8 @@ if [ -z "$wackypub_bin" ]; then
 fi
 if [ -z "$wackypub_bin" ]; then
 	# The events are already marked notified; hand them back so a later turn can deliver them.
-	for n in $(printf '%s' "$WACKYPROC_EVENT_N" | tr ',' ' '); do
-		"$WACKYPROC_BIN" wake-failed --event "$n" "$WACKYPROC_PROC_ID"
+	for n in $(printf "%s" "$WACKYPROC_EVENT_N" | tr "," " "); do
+		"$WACKYPROC_BIN" wake-failed --dir "$record_dir" --event "$n" "$WACKYPROC_PROC_ID"
 	done
 	echo "event wake: wackypub not found (set WACKYPUB_BIN, or put it on PATH)" >&2
 	exit 0
@@ -41,15 +43,14 @@ notice=$(cat)
 
 # The prompt runs in a background subshell so the hook returns at once; on a non-zero exit
 # the events go back to pending, one wake-failed --event per number.
-(
-	env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN \
-		"$wackypub_bin" agent prompt "$agent_id" "$notice" >/dev/null
-	code=$?
-	if [ "$code" -ne 0 ]; then
-		for n in $(printf '%s' "$WACKYPROC_EVENT_N" | tr ',' ' '); do
-			"$WACKYPROC_BIN" wake-failed --event "$n" "$WACKYPROC_PROC_ID"
-		done
-	fi
-) >/dev/null 2>&1 &
+setsid env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_SUPERVISED -u WACKYPROC_ID -u WACKYPROC_PROC_DIR 	sh -c '
+		"$0" agent prompt "$1" "$2" >/dev/null
+		code=$?
+		if [ "$code" -ne 0 ]; then
+			for n in $(printf "%s" "$3" | tr "," " "); do
+				"$4" wake-failed --dir "$6" --event "$n" "$5"
+			done
+		fi
+	' "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_EVENT_N" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" "$record_dir" 	>>"$record_dir/hook.log" 2>&1 &
 
 exit 0

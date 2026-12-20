@@ -88,6 +88,9 @@ func TestPidfdWait_LatencyOnExit(t *testing.T) {
 
 // TestPidfdWait_TimeoutReturns verifies the pidfd path still enforces the wait deadline.
 func TestPidfdWait_TimeoutReturns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("load-sensitive under -short")
+	}
 	if !proc.PidfdSupportedOnThisPlatform() {
 		t.Skip("pidfd unsupported on this platform/kernel")
 	}

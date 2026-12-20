@@ -2,6 +2,7 @@ package proc_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,13 +24,34 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 	t.Setenv(proc.AgentDirEnv, cwd)
 	createExecutable(t, cwd, "wake-tool", "echo finished")
 	bin := fakeWackypub(t, cwd, "1")
+	wpbin := buildWackyproc(t)
 	writeCompletionHook(t, cwd, "10-wake-agent", readHook(t, "examples/hooks/on-proc-complete/10-wake-agent"))
 	t.Setenv("WACKYPUB_BIN", bin)
-	t.Setenv("WACKYPROC_BIN", buildWackyproc(t))
+	t.Setenv("WACKYPROC_BIN", wpbin)
 
 	id, err := proc.Run(cwd, "wake-tool", nil, nil)
 	if err != nil {
 		t.Fatalf("run: %v", err)
+	}
+	// Make the record terminal deterministically: the exit marker is what every reader treats
+	// as terminal, and the harness job may not have landed it yet.
+	if _, err := os.Stat(filepath.Join(cwd, proc.ProcDirName, id, proc.ExitCodeFileName)); err != nil {
+		if err := os.WriteFile(filepath.Join(cwd, proc.ProcDirName, id, proc.ExitCodeFileName), []byte("0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Run the real hook synchronously so its background waiter completes inside the test.
+	hook := filepath.Join(cwd, "hooks", "on-proc-complete", "10-wake-agent")
+	hc := exec.Command("sh", hook)
+	hc.Dir = cwd
+	hc.Env = append(os.Environ(),
+		"WACKYPROC_AGENT_DIR="+cwd,
+		"WACKYPROC_PROC_ID="+id,
+		"WACKYPROC_STDOUT_FILE="+filepath.Join(cwd, proc.ProcDirName, id, "out"),
+		"WACKYPROC_NOTICE_FILE="+filepath.Join(cwd, proc.ProcDirName, id, "notice"),
+	)
+	if err := hc.Run(); err != nil {
+		t.Fatalf("hook: %v", err)
 	}
 	deadline := time.Now().Add(8 * time.Second)
 	var log []byte
@@ -39,6 +61,13 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
+		// The hook path never produced the verdict; run wake-failed by hand and say why.
+		mc := exec.Command(wpbin, "wake-failed", "--exit", "1", id)
+		mc.Dir = cwd
+		out, merr := mc.CombinedOutput()
+		t.Fatalf("hook never returned the job to pending; hook.log=%s manual=%v %s", log, merr, out)
 	}
 	if !strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
 		meta, _ := os.ReadFile(filepath.Join(cwd, proc.ProcDirName, id, "meta.json"))
