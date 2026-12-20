@@ -116,6 +116,7 @@ func TestFailedEventWakeReturned(t *testing.T) {
 	if _, err := proc.AppendEvent(dir, id, "x"); err != nil {
 		t.Fatal(err)
 	}
+	proc.MarkEventsNotified(dir, []int{1})
 	proc.ReturnEventPending(dir, 1)
 	if len(proc.PendingEvents(dir)) != 1 {
 		t.Fatal("event not pending after failed wake")

@@ -141,7 +141,9 @@ func PiggybackReport(pending []ProcessInfo, surfaced []string) string {
 		surfacedSet[id] = true
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[wackyproc] %d background job(s) you started finished while this turn was running, and this turn continues to handle them.\n", len(pending))
+	if len(pending) > 0 {
+		fmt.Fprintf(&b, "[wackyproc] %d background job(s) you started finished while this turn was running, and this turn continues to handle them.\n", len(pending))
+	}
 	for i, p := range pending {
 		tool := p.Tool
 		if tool == "" {

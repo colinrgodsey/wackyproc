@@ -123,7 +123,7 @@ func PendingEventsAll(cwd string, cap int) []Event {
 }
 
 // MarkEventsNotified sets the notified flag on the given events of one job.
-func MarkEventsNotified(procDir string, ns []int) {
+func MarkEventsNotified(procDir string, ns []int) error {
 	for _, n := range ns {
 		p := filepath.Join(eventsDir(procDir), strconv.Itoa(n))
 		ev, ok := readEvent(procDir, n)
@@ -132,9 +132,12 @@ func MarkEventsNotified(procDir string, ns []int) {
 		}
 		ev.Notified = true
 		if nb, err := json.Marshal(ev); err == nil {
-			_ = os.WriteFile(p, nb, 0o644)
+			if err := writeAtomic(p, nb); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 // ReturnEventPending is the event half of wake-failed: a failed wake puts the event back.
@@ -145,10 +148,19 @@ func ReturnEventPending(procDir string, n int) {
 	}
 	ev.Notified = false
 	if nb, err := json.Marshal(ev); err == nil {
-		_ = os.WriteFile(filepath.Join(eventsDir(procDir), strconv.Itoa(n)), nb, 0o644)
+		_ = writeAtomic(filepath.Join(eventsDir(procDir), strconv.Itoa(n)), nb)
 	}
 	appendHookLog(filepath.Join(procDir, hookLogFileName), fmt.Sprintf("event %d wake failed, returned to pending", n))
 }
 
 // ReadMetaForID exposes the record's meta.json to callers outside the package (notify).
 func ReadMetaForID(procDir string) (Meta, error) { return readMeta(procDir) }
+
+// writeAtomic writes via a temp file and rename so a concurrent reader never sees a half file.
+func writeAtomic(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

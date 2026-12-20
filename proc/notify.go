@@ -405,15 +405,22 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if busy {
 		return HookFireResult{Skipped: "agent is mid-turn: event wake skipped rather than queued"}
 	}
-	text := ev[0].Text
-	for _, e := range ev[1:] {
-		text += "\n" + e.Text
+	text := ""
+	for _, e := range ev {
+		if text != "" {
+			text += "\n"
+		}
+		text += "[wackyproc event] " + e.Job + ": " + e.Text
 	}
-	noticePath := filepath.Join(procDir, noticeFileName)
+	noticePath := filepath.Join(procDir, "event-notice.txt")
 	if err := os.WriteFile(noticePath, []byte(text), 0o644); err != nil {
 		return HookFireResult{Skipped: fmt.Sprintf("cannot write event notice: %v", err)}
 	}
-	env, logPath := hookEnv(meta, StatusCompleted, nil, procDir, noticePath)
+	status := StatusRunning
+	if lv, err := CheckLiveness(procDir, &meta); err == nil {
+		status = lv.Status
+	}
+	env, logPath := hookEnv(meta, status, nil, procDir, noticePath)
 	fired := make([]string, 0, len(scripts))
 	for _, script := range scripts {
 		if err := startHookDetached(script, env, text, logPath); err != nil {

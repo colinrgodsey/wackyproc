@@ -364,7 +364,10 @@ from the argument or, when absent, from stdin.`,
 		if text == "" {
 			return fmt.Errorf("notify: empty event text")
 		}
-		procDir := filepath.Join(cwd, proc.ProcDirName, id)
+		procDir := os.Getenv("WACKYPROC_PROC_DIR")
+		if procDir == "" {
+			procDir = filepath.Join(cwd, proc.ProcDirName, id)
+		}
 		n, err := proc.AppendEvent(procDir, id, text)
 		if err != nil {
 			return err
