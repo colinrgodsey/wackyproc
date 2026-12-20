@@ -1423,6 +1423,9 @@ func TestGet_MarksNothing(t *testing.T) {
 }
 
 func TestSeq_ConcurrentAndGenOrdering(t *testing.T) {
+	if testing.Short() {
+		t.Skip("load-sensitive under -short")
+	}
 	cwd := setupTestEnv(t)
 	procBaseDir := filepath.Join(cwd, proc.ProcDirName)
 	if err := os.MkdirAll(procBaseDir, 0755); err != nil {

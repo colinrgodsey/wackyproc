@@ -2,6 +2,7 @@ package proc_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,9 +24,10 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 	t.Setenv(proc.AgentDirEnv, cwd)
 	createExecutable(t, cwd, "wake-tool", "echo finished")
 	bin := fakeWackypub(t, cwd, "1")
+	wpbin := buildWackyproc(t)
 	writeCompletionHook(t, cwd, "10-wake-agent", readHook(t, "examples/hooks/on-proc-complete/10-wake-agent"))
 	t.Setenv("WACKYPUB_BIN", bin)
-	t.Setenv("WACKYPROC_BIN", buildWackyproc(t))
+	t.Setenv("WACKYPROC_BIN", wpbin)
 
 	id, err := proc.Run(cwd, "wake-tool", nil, nil)
 	if err != nil {
@@ -39,6 +41,13 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
+		// The hook path never produced the verdict; run wake-failed by hand and say why.
+		mc := exec.Command(wpbin, "wake-failed", "--exit", "1", id)
+		mc.Dir = cwd
+		out, merr := mc.CombinedOutput()
+		t.Fatalf("hook never returned the job to pending; hook.log=%s manual=%v %s", log, merr, out)
 	}
 	if !strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
 		meta, _ := os.ReadFile(filepath.Join(cwd, proc.ProcDirName, id, "meta.json"))
