@@ -269,7 +269,7 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 	base := os.Environ()
 	kept := base[:0]
 	for _, e := range base {
-		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_PROC_DIR=") {
+		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_SUPERVISE_ENTRYPOINT=") {
 			continue
 		}
 		kept = append(kept, e)
@@ -444,7 +444,7 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	// the hook already lives in. Strip all three so every hook is safe, not just the example.
 	filtered := env[:0]
 	for _, e := range env {
-		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_PROC_DIR=") {
+		if strings.HasPrefix(e, "WACKYPROC_SUPERVISED=") || strings.HasPrefix(e, "WACKYPROC_ID=") || strings.HasPrefix(e, "WACKYPROC_SUPERVISE_ENTRYPOINT=") {
 			continue
 		}
 		filtered = append(filtered, e)

@@ -29,7 +29,7 @@ if [ -z "$wackypub_bin" ]; then
 fi
 if [ -z "$wackypub_bin" ]; then
 	# The events are already marked notified; hand them back so a later turn can deliver them.
-	for n in $(printf '%s' "$WACKYPROC_EVENT_N" | tr ',' ' '); do
+	for n in $(printf "%s" "$WACKYPROC_EVENT_N" | tr "," " "); do
 		"$WACKYPROC_BIN" wake-failed --event "$n" "$WACKYPROC_PROC_ID"
 	done
 	echo "event wake: wackypub not found (set WACKYPUB_BIN, or put it on PATH)" >&2
@@ -46,7 +46,7 @@ setsid env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_SUPERVISED -u WACK
 		"$0" agent prompt "$1" "$2" >/dev/null
 		code=$?
 		if [ "$code" -ne 0 ]; then
-			for n in $(printf '%s' "$3" | tr ',' ' '); do
+			for n in $(printf "%s" "$3" | tr "," " "); do
 				"$4" wake-failed --event "$n" "$5"
 			done
 		fi
