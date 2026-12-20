@@ -46,14 +46,19 @@ func AppendEvent(procDir, job, text string) (int, error) {
 		// One O_EXCL create-and-write: the number is claimed and the content lands in the
 		// same call, so no reader ever sees a 0-byte event and two notifies cannot collide.
 		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
-			_, err = f.Write(b)
-			_ = f.Close()
-		}
 		if err != nil {
 			if os.IsExist(err) {
 				continue
 			}
+			return 0, err
+		}
+		if _, werr := f.Write(b); werr != nil {
+			_ = f.Close()
+			_ = os.Remove(p)
+			return 0, werr
+		}
+		if err := f.Close(); err != nil {
+			_ = os.Remove(p)
 			return 0, err
 		}
 		return n, nil
@@ -143,7 +148,7 @@ func MarkEventsNotified(procDir string, ns []int) error {
 func ReturnEventPending(procDir string, n int) error {
 	ev, ok := readEvent(procDir, n)
 	if !ok {
-		return nil
+		return fmt.Errorf("event %d not found in %s", n, procDir)
 	}
 	ev.Notified = false
 	nb, err := json.Marshal(ev)
