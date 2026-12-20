@@ -266,7 +266,7 @@ func TestEventCapIsPerPending(t *testing.T) {
 		t.Fatal("cap not enforced at 100 pending")
 	}
 }
-<<<<<<< HEAD
+HEAD
 
 // The event hook environment carries none of the three job variables.
 func TestEventHookEnvHasNoJobVars(t *testing.T) {
@@ -299,5 +299,3 @@ func TestEventHookEnvHasNoJobVars(t *testing.T) {
 		t.Fatalf("hook env leaked job vars: %s", b)
 	}
 }
-=======
->>>>>>> origin/main
