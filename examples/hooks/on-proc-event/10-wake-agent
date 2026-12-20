@@ -44,7 +44,7 @@ notice=$(cat)
 # The prompt runs in a background subshell so the hook returns at once; on a non-zero exit
 # the events go back to pending, one wake-failed --event per number.
 setsid env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_SUPERVISED -u WACKYPROC_ID -u WACKYPROC_PROC_DIR 	sh -c '
-		"$0" agent prompt "$1" "$2" >/dev/null
+		"$0" agent prompt "$1" --message "$2" >/dev/null
 		code=$?
 		if [ "$code" -ne 0 ]; then
 			for n in $(printf "%s" "$3" | tr "," " "); do
