@@ -42,7 +42,7 @@ notice=$(cat)
 # The prompt runs in a background subshell so the hook returns at once; on a non-zero exit
 # the events go back to pending, one wake-failed --event per number.
 record_dir=$(dirname "$WACKYPROC_STDOUT_FILE")
-setsid env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_SUPERVISED -u WACKYPROC_ID -u WACKYPROC_PROC_DIR 	sh -c '
+setsid env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_SUPERVISED -u WACKYPROC_ID 	sh -c '
 		"$0" agent prompt "$1" "$2" >/dev/null
 		code=$?
 		if [ "$code" -ne 0 ]; then

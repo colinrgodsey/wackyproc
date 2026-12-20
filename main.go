@@ -628,6 +628,7 @@ func init() {
 	rootCmd.AddCommand(notifyCmd)
 	rootCmd.AddCommand(wakeFailedCmd)
 	wakeFailedCmd.Flags().Int("exit", 1, "exit code the wake hook observed")
+	wakeFailedCmd.Flags().Bool("force", false, "accept a job whose exit marker has not landed yet")
 	wakeFailedCmd.Flags().Int("event", 0, "event number to return to pending instead of the job")
 	rootCmd.AddCommand(peekCmd)
 	rootCmd.AddCommand(stopCmd)

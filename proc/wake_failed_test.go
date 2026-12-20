@@ -40,12 +40,26 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The detached hook's waiter is exercised by the event-hook test; here drive the same
-	// code path synchronously so the verdict is deterministic.
-	if err := proc.WakeFailed(filepath.Join(cwd, proc.ProcDirName, id), 1, true); err != nil {
-		t.Fatalf("wake-failed: %v", err)
+	// Run the real hook synchronously so its background waiter completes inside the test.
+	hook := filepath.Join(cwd, "hooks", "on-proc-complete", "10-wake-agent")
+	hc := exec.Command("sh", hook)
+	hc.Dir = cwd
+	hc.Env = append(os.Environ(),
+		"WACKYPROC_AGENT_DIR="+cwd,
+		"WACKYPROC_PROC_ID="+id,
+		"WACKYPROC_STDOUT_FILE="+filepath.Join(cwd, proc.ProcDirName, id, "out"),
+		"WACKYPROC_NOTICE_FILE="+filepath.Join(cwd, proc.ProcDirName, id, "notice"),
+	)
+	_ = hc.Run()
+	deadline := time.Now().Add(8 * time.Second)
+	var log []byte
+	for time.Now().Before(deadline) {
+		log, _ = os.ReadFile(filepath.Join(cwd, proc.ProcDirName, id, "hook.log"))
+		if strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	log, _ := os.ReadFile(filepath.Join(cwd, proc.ProcDirName, id, "hook.log"))
 	if !strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
 		// The hook path never produced the verdict; run wake-failed by hand and say why.
 		mc := exec.Command(wpbin, "wake-failed", "--exit", "1", id)
