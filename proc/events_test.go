@@ -314,9 +314,9 @@ func TestHookStdinSurvivesImmediateExit(t *testing.T) {
 	cwd := setupTestEnv(t)
 	agent := t.TempDir()
 	id := runningJob(t, cwd)
-	_ = os.WriteFile(filepath.Join(agent, "WACKYPROC_ROOT"), []byte(""), 0o644)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPUB_ROOT"), []byte(""), 0o644)
 	out := filepath.Join(t.TempDir(), "got.txt")
-	writeEventHook(t, agent, "cat > \\"+out+\\"")
+	writeEventHook(t, agent, "cat > "+out)
 	meta, err := proc.ReadMetaForID(filepath.Join(cwd, proc.ProcDirName, id))
 	if err != nil {
 		t.Fatal(err)
