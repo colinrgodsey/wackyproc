@@ -420,7 +420,12 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if lv, err := CheckLiveness(procDir, &meta); err == nil {
 		status = lv.Status
 	}
+	nums := make([]string, 0, len(ev))
+	for _, e := range ev {
+		nums = append(nums, strconv.Itoa(e.N))
+	}
 	env, logPath := hookEnv(meta, status, nil, procDir, noticePath)
+	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
 	fired := make([]string, 0, len(scripts))
 	for _, script := range scripts {
 		if err := startHookDetached(script, env, text, logPath); err != nil {

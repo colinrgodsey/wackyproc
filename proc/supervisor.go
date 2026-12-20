@@ -83,7 +83,7 @@ func startTool(procDir string, meta *Meta, streams *supervisorStreams) (*exec.Cm
 	// supervised-only features (e.g. wackypub agent prompt --async), and its value is
 	// THIS supervisor's pid (os.Getpid() below equals the pid written to
 	// SupervisorPIDFileName above, so the two agree by construction).
-	cmd.Env = append(cmd.Env, SupervisedEnvVar+"="+strconv.Itoa(os.Getpid()), "WACKYPROC_ID="+meta.ID)
+	cmd.Env = append(cmd.Env, SupervisedEnvVar+"="+strconv.Itoa(os.Getpid()), "WACKYPROC_ID="+meta.ID, "WACKYPROC_PROC_DIR="+procDir)
 	cmd.Stdout = streams.stdout
 	cmd.Stderr = streams.stderr
 	if streams.stdin != nil {

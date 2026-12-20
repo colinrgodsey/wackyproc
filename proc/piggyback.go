@@ -119,7 +119,9 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 		return PiggybackResult{Skipped: "nothing could be handed over"}
 	}
 	for _, ev := range events {
-		MarkEventsNotified(filepath.Join(cwd, ProcDirName, ev.Job), []int{ev.N})
+		if err := MarkEventsNotified(filepath.Join(cwd, ProcDirName, ev.Job), []int{ev.N}); err != nil {
+			fmt.Fprintf(stderr, "warning: piggyback could not mark event %d: %v\n", ev.N, err)
+		}
 	}
 	return PiggybackResult{
 		Output: HookOutput{Action: &HookAction{

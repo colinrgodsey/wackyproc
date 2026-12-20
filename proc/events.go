@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"time"
 )
 
 // EventsDirName is the per-job folder holding event files emitted by a running job's
@@ -36,6 +37,12 @@ func AppendEvent(procDir, job, text string) (int, error) {
 	}
 	for n := 1; n <= MaxEventsPerJob; n++ {
 		p := filepath.Join(dir, strconv.Itoa(n))
+		b, err := json.Marshal(Event{N: n, Job: job, Text: text})
+		if err != nil {
+			return 0, err
+		}
+		// Claim the number with O_EXCL so two notifies cannot take the same one, then
+		// swap the content in with a unique-temp rename so a reader never sees a half file.
 		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err != nil {
 			if os.IsExist(err) {
@@ -43,18 +50,15 @@ func AppendEvent(procDir, job, text string) (int, error) {
 			}
 			return 0, err
 		}
-		b, err := json.Marshal(Event{N: n, Job: job, Text: text})
-		if err != nil {
-			f.Close()
+		_ = f.Close()
+		tmp := fmt.Sprintf("%s.%d.%d.tmp", p, os.Getpid(), time.Now().UnixNano())
+		if err := os.WriteFile(tmp, b, 0o644); err != nil {
 			_ = os.Remove(p)
 			return 0, err
 		}
-		if _, err := f.Write(b); err != nil {
-			f.Close()
+		if err := os.Rename(tmp, p); err != nil {
+			_ = os.Remove(tmp)
 			_ = os.Remove(p)
-			return 0, err
-		}
-		if err := f.Close(); err != nil {
 			return 0, err
 		}
 		return n, nil
@@ -141,16 +145,17 @@ func MarkEventsNotified(procDir string, ns []int) error {
 }
 
 // ReturnEventPending is the event half of wake-failed: a failed wake puts the event back.
-func ReturnEventPending(procDir string, n int) {
+func ReturnEventPending(procDir string, n int) error {
 	ev, ok := readEvent(procDir, n)
 	if !ok {
-		return
+		return nil
 	}
 	ev.Notified = false
 	if nb, err := json.Marshal(ev); err == nil {
 		_ = writeAtomic(filepath.Join(eventsDir(procDir), strconv.Itoa(n)), nb)
 	}
 	appendHookLog(filepath.Join(procDir, hookLogFileName), fmt.Sprintf("event %d wake failed, returned to pending", n))
+	return nil
 }
 
 // ReadMetaForID exposes the record's meta.json to callers outside the package (notify).
@@ -158,7 +163,7 @@ func ReadMetaForID(procDir string) (Meta, error) { return readMeta(procDir) }
 
 // writeAtomic writes via a temp file and rename so a concurrent reader never sees a half file.
 func writeAtomic(path string, b []byte) error {
-	tmp := path + ".tmp"
+	tmp := fmt.Sprintf("%s.%d.%d.tmp", path, os.Getpid(), time.Now().UnixNano())
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}

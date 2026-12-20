@@ -333,8 +333,7 @@ Unknown ids and non-terminal records exit non-zero.`,
 			dir = cwd
 		}
 		if ev > 0 {
-			proc.ReturnEventPending(dir, ev)
-			return nil
+			return proc.ReturnEventPending(dir, ev)
 		}
 		return proc.WakeFailed(dir, code)
 	},
@@ -621,6 +620,7 @@ func init() {
 	rootCmd.AddCommand(notifyCmd)
 	rootCmd.AddCommand(wakeFailedCmd)
 	wakeFailedCmd.Flags().Int("exit", 1, "exit code the wake hook observed")
+	wakeFailedCmd.Flags().Int("event", 0, "event number to return to pending instead of the job")
 	rootCmd.AddCommand(peekCmd)
 	rootCmd.AddCommand(stopCmd)
 	rootCmd.AddCommand(killCmd)
