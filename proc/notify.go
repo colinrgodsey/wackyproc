@@ -382,3 +382,80 @@ func markReadNotified(cwd string, ids []string) {
 		_ = MarkNotified(procDir)
 	}
 }
+
+// MaybeFireEventHooks is the idle-wake gate for events: when the agent is idle and the job
+// has un-notified events, the on-proc-event hooks run with the event text as the notice.
+func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
+	ev := PendingEvents(procDir)
+	if len(ev) == 0 {
+		return HookFireResult{Quiet: true}
+	}
+	agentDir := meta.AgentFolder()
+	if agentDir == "" {
+		return HookFireResult{Skipped: errNoAgentDir.Error(), Quiet: true}
+	}
+	scripts := DiscoverEventHooks(agentDir)
+	if len(scripts) == 0 {
+		return HookFireResult{Skipped: "no " + EventHookEvent + " hooks registered", Quiet: true}
+	}
+	busy, err := SessionLockBusy(agentDir)
+	if err != nil {
+		return HookFireResult{Skipped: fmt.Sprintf("session lock probe failed: %v", err)}
+	}
+	if busy {
+		return HookFireResult{Skipped: "agent is mid-turn: event wake skipped rather than queued"}
+	}
+	text := ev[0].Text
+	for _, e := range ev[1:] {
+		text += "\n" + e.Text
+	}
+	noticePath := filepath.Join(procDir, noticeFileName)
+	if err := os.WriteFile(noticePath, []byte(text), 0o644); err != nil {
+		return HookFireResult{Skipped: fmt.Sprintf("cannot write event notice: %v", err)}
+	}
+	env, logPath := hookEnv(meta, StatusCompleted, nil, procDir, noticePath)
+	fired := make([]string, 0, len(scripts))
+	for _, script := range scripts {
+		if err := startHookDetached(script, env, text, logPath); err != nil {
+			appendHookLog(logPath, fmt.Sprintf("script %s could not start: %v", script, err))
+			continue
+		}
+		fired = append(fired, script)
+	}
+	if len(fired) == 0 {
+		return HookFireResult{Skipped: "no event hook script could be started"}
+	}
+	MarkEventsNotified(procDir, eventNums(ev))
+	return HookFireResult{Fired: fired}
+}
+
+const EventHookEvent = "on-proc-event"
+
+func eventNums(ev []Event) []int {
+	out := make([]int, 0, len(ev))
+	for _, e := range ev {
+		out = append(out, e.N)
+	}
+	return out
+}
+
+// DiscoverEventHooks lists executable scripts in <agentDir>/hooks/on-proc-event/.
+func DiscoverEventHooks(agentDir string) []string {
+	dir := filepath.Join(agentDir, "hooks", EventHookEvent)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if st, err := os.Stat(p); err == nil && st.Mode()&0o111 != 0 {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

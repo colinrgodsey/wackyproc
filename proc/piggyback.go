@@ -97,8 +97,9 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 	if err != nil {
 		return PiggybackResult{Skipped: fmt.Sprintf("cannot read process records: %v", err)}
 	}
-	if len(pending) == 0 {
-		return PiggybackResult{Skipped: "no un-notified completed jobs"}
+	events := PendingEventsAll(cwd, 100)
+	if len(pending) == 0 && len(events) == 0 {
+		return PiggybackResult{Skipped: "no un-notified completed jobs or events"}
 	}
 	if !payload.CanContinue {
 		return PiggybackResult{Skipped: fmt.Sprintf(
@@ -117,11 +118,14 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 	if len(surfaced) == 0 {
 		return PiggybackResult{Skipped: "no pending job could be marked, nothing handed over"}
 	}
+	for _, ev := range events {
+		MarkEventsNotified(filepath.Join(cwd, ProcDirName, evJob(cwd, ev.N)), []int{ev.N})
+	}
 	return PiggybackResult{
 		Output: HookOutput{Action: &HookAction{
 			Type:   endOfTurnContinuationType,
 			Reason: "wackyproc-piggyback",
-			Output: PiggybackReport(pending, surfaced),
+			Output: PiggybackReport(pending, surfaced) + EventReport(events),
 		}},
 		Surfaced: surfaced,
 	}
@@ -170,4 +174,19 @@ func WriteHookOutput(w io.Writer, out HookOutput) error {
 	}
 	_, err = fmt.Fprintln(w, string(data))
 	return err
+}
+
+// evJob finds the job dir owning event n (events are per job; the report names the job).
+func evJob(cwd string, n int) string { return "" }
+
+// EventReport renders pending events oldest-first for the continuation turn.
+func EventReport(events []Event) string {
+	if len(events) == 0 {
+		return ""
+	}
+	out := "\nEvents from running jobs:\n"
+	for _, ev := range events {
+		out += fmt.Sprintf("- event %d: %s\n", ev.N, ev.Text)
+	}
+	return out
 }

@@ -83,7 +83,7 @@ func startTool(procDir string, meta *Meta, streams *supervisorStreams) (*exec.Cm
 	// supervised-only features (e.g. wackypub agent prompt --async), and its value is
 	// THIS supervisor's pid (os.Getpid() below equals the pid written to
 	// SupervisorPIDFileName above, so the two agree by construction).
-	cmd.Env = append(cmd.Env, SupervisedEnvVar+"="+strconv.Itoa(os.Getpid()))
+	cmd.Env = append(cmd.Env, SupervisedEnvVar+"="+strconv.Itoa(os.Getpid()), "WACKYPROC_ID="+meta.ID)
 	cmd.Stdout = streams.stdout
 	cmd.Stderr = streams.stderr
 	if streams.stdin != nil {
@@ -224,6 +224,9 @@ func Supervise(procDir string) error {
 	// happened, or why none did. Nothing here may alter what the supervisor just recorded:
 	// a hook that cannot run leaves the job un-notified for a manual read.
 	fire := MaybeFireCompletionHooks(meta, procDir)
+	if len(fire.Fired) > 0 {
+		_ = MaybeFireEventHooks(meta, procDir)
+	}
 	if fire.Skipped != "" && !fire.Quiet {
 		appendHookLog(filepath.Join(procDir, hookLogFileName), "no wake for job "+meta.ID+": "+fire.Skipped)
 	}
