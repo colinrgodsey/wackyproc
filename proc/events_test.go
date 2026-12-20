@@ -278,7 +278,7 @@ func TestEventHookEnvHasNoJobVars(t *testing.T) {
 	t.Setenv("WACKYPROC_ID", "leak-id")
 	t.Setenv("WACKYPROC_SUPERVISED", "1")
 	t.Setenv("WACKYPROC_SUPERVISE_ENTRYPOINT", "/x")
-	writeEventHook(t, agent, "echo ran >> \"+dump+\"; env | grep -E '^WACKYPROC_(SUPERVISED|ID|SUPERVISE_ENTRYPOINT)=' >> \"+dump+\" || true")
+	writeEventHook(t, agent, "echo ENVSENTINEL; env | grep -E '^WACKYPROC_(SUPERVISED|ID|SUPERVISE_ENTRYPOINT)=' || true")
 	meta, err := proc.ReadMetaForID(filepath.Join(cwd, proc.ProcDirName, id))
 	if err != nil {
 		t.Fatal(err)
@@ -297,14 +297,14 @@ func TestEventHookEnvHasNoJobVars(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	b, err := os.ReadFile(dump)
+	hl, err := os.ReadFile(filepath.Join(cwd, proc.ProcDirName, id, "hook.log"))
 	if err != nil {
 		t.Fatalf("hook never ran: %v", err)
 	}
-	if !strings.Contains(string(b), "ran") {
-		t.Fatalf("hook ran but left no sentinel: %s", b)
+	if !strings.Contains(string(hl), "ENVSENTINEL") {
+		t.Fatalf("hook ran but left no sentinel: %s", hl)
 	}
-	if strings.Contains(string(b), "leak-id") || strings.Contains(string(b), "WACKYPROC_SUPERVISED=") || strings.Contains(string(b), "WACKYPROC_SUPERVISE_ENTRYPOINT=") {
-		t.Fatalf("hook env leaked job vars: %s", b)
+	if strings.Contains(string(hl), "leak-id") || strings.Contains(string(hl), "WACKYPROC_SUPERVISED=") || strings.Contains(string(hl), "WACKYPROC_SUPERVISE_ENTRYPOINT=") {
+		t.Fatalf("hook env leaked job vars: %s", hl)
 	}
 }
