@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
-	"time"
+	"sync/atomic"
 )
 
 // EventsDirName is the per-job folder holding event files emitted by a running job's
@@ -43,22 +43,17 @@ func AppendEvent(procDir, job, text string) (int, error) {
 		}
 		// Claim the number with O_EXCL so two notifies cannot take the same one, then
 		// swap the content in with a unique-temp rename so a reader never sees a half file.
+		// One O_EXCL create-and-write: the number is claimed and the content lands in the
+		// same call, so no reader ever sees a 0-byte event and two notifies cannot collide.
 		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			_, err = f.Write(b)
+			_ = f.Close()
+		}
 		if err != nil {
 			if os.IsExist(err) {
 				continue
 			}
-			return 0, err
-		}
-		_ = f.Close()
-		tmp := fmt.Sprintf("%s.%d.%d.tmp", p, os.Getpid(), time.Now().UnixNano())
-		if err := os.WriteFile(tmp, b, 0o644); err != nil {
-			_ = os.Remove(p)
-			return 0, err
-		}
-		if err := os.Rename(tmp, p); err != nil {
-			_ = os.Remove(tmp)
-			_ = os.Remove(p)
 			return 0, err
 		}
 		return n, nil
@@ -151,8 +146,12 @@ func ReturnEventPending(procDir string, n int) error {
 		return nil
 	}
 	ev.Notified = false
-	if nb, err := json.Marshal(ev); err == nil {
-		_ = writeAtomic(filepath.Join(eventsDir(procDir), strconv.Itoa(n)), nb)
+	nb, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(filepath.Join(eventsDir(procDir), strconv.Itoa(n)), nb); err != nil {
+		return err
 	}
 	appendHookLog(filepath.Join(procDir, hookLogFileName), fmt.Sprintf("event %d wake failed, returned to pending", n))
 	return nil
@@ -161,9 +160,12 @@ func ReturnEventPending(procDir string, n int) error {
 // ReadMetaForID exposes the record's meta.json to callers outside the package (notify).
 func ReadMetaForID(procDir string) (Meta, error) { return readMeta(procDir) }
 
+// writeSeq makes each writeAtomic temp name unique within the process.
+var writeSeq uint64
+
 // writeAtomic writes via a temp file and rename so a concurrent reader never sees a half file.
 func writeAtomic(path string, b []byte) error {
-	tmp := fmt.Sprintf("%s.%d.%d.tmp", path, os.Getpid(), time.Now().UnixNano())
+	tmp := fmt.Sprintf("%s.%d.%d.tmp", path, os.Getpid(), atomic.AddUint64(&writeSeq, 1))
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}

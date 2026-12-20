@@ -394,7 +394,10 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if agentDir == "" {
 		return HookFireResult{Skipped: errNoAgentDir.Error(), Quiet: true}
 	}
-	scripts := DiscoverEventHooks(agentDir)
+	scripts, err := DiscoverEventHooks(agentDir)
+	if err != nil {
+		return HookFireResult{Skipped: err.Error()}
+	}
 	if len(scripts) == 0 {
 		return HookFireResult{Skipped: "no " + EventHookEvent + " hooks registered", Quiet: true}
 	}
@@ -452,11 +455,14 @@ func eventNums(ev []Event) []int {
 }
 
 // DiscoverEventHooks lists executable scripts in <agentDir>/hooks/on-proc-event/.
-func DiscoverEventHooks(agentDir string) []string {
+func DiscoverEventHooks(agentDir string) ([]string, error) {
 	dir := filepath.Join(agentDir, "hooks", EventHookEvent)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var out []string
 	for _, e := range entries {
@@ -469,5 +475,5 @@ func DiscoverEventHooks(agentDir string) []string {
 		}
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }

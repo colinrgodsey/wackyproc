@@ -374,7 +374,9 @@ from the argument or, when absent, from stdin.`,
 		fmt.Printf("event %d recorded\n", n)
 		// An idle agent is woken by the event now, while the job keeps running.
 		if meta, err := proc.ReadMetaForID(procDir); err == nil {
-			_ = proc.MaybeFireEventHooks(meta, procDir)
+			if res := proc.MaybeFireEventHooks(meta, procDir); res.Skipped != "" && !res.Quiet {
+				fmt.Fprintf(os.Stderr, "notify: %s\n", res.Skipped)
+			}
 		}
 		return nil
 	},

@@ -2,7 +2,9 @@ package proc_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -144,4 +146,89 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// The cap refuses the 101st event.
+func TestEventCapRefuses(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	for i := 0; i < proc.MaxEventsPerJob; i++ {
+		if _, err := proc.AppendEvent(dir, id, "x"); err != nil {
+			t.Fatalf("event %d: %v", i, err)
+		}
+	}
+	if _, err := proc.AppendEvent(dir, id, "overflow"); err == nil {
+		t.Fatal("cap not enforced")
+	}
+}
+
+// A busy agent skips the event wake rather than queueing it.
+func TestEventWakeSkippedWhenBusy(t *testing.T) {
+	cwd := setupTestEnv(t)
+	agent := t.TempDir()
+	id := runningJob(t, cwd)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPUB_ROOT"), []byte(""), 0o644)
+	writeEventHook(t, agent, "echo woken")
+	if _, err := proc.AppendEvent(filepath.Join(cwd, proc.ProcDirName, id), id, "busy"); err != nil {
+		t.Fatal(err)
+	}
+	release := holdSessionLock(t, agent)
+	defer release()
+	meta, err := proc.ReadMetaForID(filepath.Join(cwd, proc.ProcDirName, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.AgentDir = agent
+	res := proc.MaybeFireEventHooks(meta, filepath.Join(cwd, proc.ProcDirName, id))
+	if len(res.Fired) != 0 || res.Skipped == "" {
+		t.Fatalf("busy agent should skip: %+v", res)
+	}
+}
+
+// Events from two jobs sort by job then number.
+func TestEventSortOrder(t *testing.T) {
+	cwd := setupTestEnv(t)
+	a := runningJob(t, cwd)
+	b := runningJob(t, cwd)
+	if b < a {
+		a, b = b, a
+	}
+	proc.AppendEvent(filepath.Join(cwd, proc.ProcDirName, b), b, "b1")
+	proc.AppendEvent(filepath.Join(cwd, proc.ProcDirName, a), a, "a1")
+	proc.AppendEvent(filepath.Join(cwd, proc.ProcDirName, a), a, "a2")
+	all := proc.PendingEventsAll(cwd, 100)
+	if len(all) != 3 || all[0].Job != a || all[1].Job != a || all[2].Job != b {
+		t.Fatalf("sort order wrong: %+v", all)
+	}
+}
+
+// The CLI surface: notify refuses outside a job and records inside one.
+func TestNotifyCLISurface(t *testing.T) {
+	binary := buildWackyproc(t)
+	cwd := setupTestEnv(t)
+	out, err := runCmd(t, binary, cwd, "notify", "hi")
+	if err == nil {
+		t.Fatalf("notify outside a job must refuse, got %q", out)
+	}
+	id := runningJob(t, cwd)
+	out, err = runCmdEnv(t, binary, cwd, []string{"WACKYPROC_ID=" + id, "WACKYPROC_PROC_DIR=" + filepath.Join(cwd, proc.ProcDirName, id)}, []string{"notify", "hello"})
+	if err != nil {
+		t.Fatalf("notify inside a job: %v %s", err, out)
+	}
+	if !strings.Contains(out, "event 1 recorded") {
+		t.Fatalf("unexpected output %q", out)
+	}
+}
+
+func runCmd(t *testing.T, binary, dir string, args ...string) (string, error) {
+	return runCmdEnv(t, binary, dir, nil, args)
+}
+
+func runCmdEnv(t *testing.T, binary, dir string, envs, args []string) (string, error) {
+	cmd := exec.Command(binary, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), envs...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
