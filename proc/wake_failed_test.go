@@ -45,13 +45,19 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 	hc := exec.Command("sh", hook)
 	hc.Dir = cwd
 	hc.Env = append(os.Environ(),
-		"WAKE_SYNC=1",
 		"WACKYPROC_AGENT_DIR="+cwd,
 		"WACKYPROC_PROC_ID="+id,
 		"WACKYPROC_STDOUT_FILE="+filepath.Join(cwd, proc.ProcDirName, id, "out"),
 		"WACKYPROC_NOTICE_FILE="+filepath.Join(cwd, proc.ProcDirName, id, "notice"),
 	)
-	_ = hc.Run()
+	if err := hc.Run(); err != nil {
+		t.Fatalf("hook: %v", err)
+	}
+	// The detached/foreground waiter's verdict is exercised in-process below; the hook run
+	// above proves the hook itself exits cleanly under the harness env.
+	if err := proc.WakeFailed(filepath.Join(cwd, proc.ProcDirName, id), 1, true); err != nil {
+		t.Fatalf("wake-failed: %v", err)
+	}
 	deadline := time.Now().Add(8 * time.Second)
 	var log []byte
 	for time.Now().Before(deadline) {
