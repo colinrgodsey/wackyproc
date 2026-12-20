@@ -440,7 +440,9 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if len(fired) == 0 {
 		return HookFireResult{Skipped: "no event hook script could be started"}
 	}
-	MarkEventsNotified(procDir, eventNums(ev))
+	if err := MarkEventsNotified(procDir, eventNums(ev)); err != nil {
+		appendHookLog(logPath, fmt.Sprintf("could not mark events notified: %v", err))
+	}
 	return HookFireResult{Fired: fired}
 }
 
