@@ -450,6 +450,7 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 		filtered = append(filtered, e)
 	}
 	env = filtered
+
 	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
 	// Mark FIRST under the same claim pattern, then start the hooks; a hook that fails to
 	// start puts its events back so a later turn can still deliver them.

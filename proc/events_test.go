@@ -39,7 +39,10 @@ func TestNotifyWakesIdleAgentWhileJobRuns(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("append: %v %d", err, n)
 	}
+<<<<<<< HEAD
 	t.Logf("test env WACKYPROC_ID=%q", os.Getenv("WACKYPROC_ID"))
+=======
+>>>>>>> origin/main
 	res := proc.MaybeFireEventHooks(meta, filepath.Join(cwd, proc.ProcDirName, id))
 	if len(res.Fired) == 0 {
 		t.Fatalf("idle agent not woken: %+v", res)
@@ -208,7 +211,11 @@ func TestEventSortOrder(t *testing.T) {
 func TestNotifyCLISurface(t *testing.T) {
 	binary := buildWackyproc(t)
 	cwd := setupTestEnv(t)
+<<<<<<< HEAD
 	out, err := runCmdEnv(t, binary, cwd, []string{"WACKYPROC_ID="}, []string{"notify", "hi"})
+=======
+	out, err := runCmd(t, binary, cwd, "notify", "hi")
+>>>>>>> origin/main
 	if err == nil {
 		t.Fatalf("notify outside a job must refuse, got %q", out)
 	}
@@ -266,6 +273,7 @@ func TestEventCapIsPerPending(t *testing.T) {
 		t.Fatal("cap not enforced at 100 pending")
 	}
 }
+<<<<<<< HEAD
 
 // The event hook environment carries none of the three job variables.
 func TestEventHookEnvHasNoJobVars(t *testing.T) {
@@ -298,3 +306,5 @@ func TestEventHookEnvHasNoJobVars(t *testing.T) {
 		t.Fatalf("hook env leaked job vars: %s", b)
 	}
 }
+=======
+>>>>>>> origin/main
