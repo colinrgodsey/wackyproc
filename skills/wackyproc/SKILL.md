@@ -250,3 +250,12 @@ A watcher is a job that exits when the event happens, so its completion wakes yo
   `rearm_count`.
 - A watcher that holds a lock file must clean up a stale lock from a killed run, or the
   rearm fails on start.
+
+## Watchers and events
+
+A watcher is a job that watches for events and stays running. From inside it, `wackyproc notify "text"`
+records an event (identity from WACKYPROC_ID) and the idle wake or the end-of-turn piggyback delivers
+it while the job keeps running; the cap is 100 UN-NOTIFIED events per job, so delivered events do not
+silence a long-lived watcher. A failed wake returns the event to pending via `wake-failed --event N`.
+Install `examples/hooks/on-proc-event/10-wake-agent` to receive them. Keep exit-and-rearm
+(`on-proc-complete` + `wackyproc rearm`) for one-shot jobs that must finish to notify.

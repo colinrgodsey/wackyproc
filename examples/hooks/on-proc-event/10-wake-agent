@@ -1,0 +1,52 @@
+#!/bin/sh
+# Wake the owning agent on a running job's event, without the job exiting.
+#
+# Install: copy to <agentFolder>/hooks/on-proc-event/ and chmod +x. wackypub runs it when
+# a running job emits an event (wackyproc notify); the event text arrives on stdin and the
+# event numbers in WACKYPROC_EVENT_N (comma-separated). On a failed wake the hook hands the
+# events back with wackyproc wake-failed --event so a later turn can still deliver them.
+#
+# This is the watcher path: a job that watches for events stays running and notifies. The
+# exit-and-rearm path (on-proc-complete + wackyproc rearm) is for one-shot jobs.
+
+set -eu
+
+agent_id=${WACKYPROC_AGENT_ID:-}
+if [ -z "$agent_id" ]; then
+	agent_id=$(basename "$WACKYPROC_AGENT_DIR")
+fi
+
+# Find the CLI the same way the completion hook does.
+wackypub_bin=${WACKYPUB_BIN:-}
+if [ -z "$wackypub_bin" ]; then
+	wackypub_bin=$(command -v wackypub 2>/dev/null || true)
+fi
+if [ -z "$wackypub_bin" ]; then
+	for candidate in ${GOBIN:+"$GOBIN/wackypub"} "${GOPATH:-$HOME/go}/bin/wackypub" "$HOME/.local/bin/wackypub"; do
+		if [ -x "$candidate" ]; then
+			wackypub_bin=$candidate
+			break
+		fi
+	done
+fi
+if [ -z "$wackypub_bin" ]; then
+	echo "event wake: wackypub not found (set WACKYPUB_BIN, or put it on PATH)" >&2
+	exit 0
+fi
+
+notice=$(cat)
+
+# The prompt runs in a background subshell so the hook returns at once; on a non-zero exit
+# the events go back to pending, one wake-failed --event per number.
+(
+	env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN \
+		"$wackypub_bin" agent prompt "$agent_id" "$notice" >/dev/null
+	code=$?
+	if [ "$code" -ne 0 ]; then
+		for n in $(printf '%s' "$WACKYPROC_EVENT_N" | tr ',' ' '); do
+			"$WACKYPROC_BIN" wake-failed --event "$n" "$WACKYPROC_PROC_ID"
+		done
+	fi
+) >/dev/null 2>&1 &
+
+exit 0

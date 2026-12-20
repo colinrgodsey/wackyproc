@@ -232,3 +232,36 @@ func runCmdEnv(t *testing.T, binary, dir string, envs, args []string) (string, e
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
+
+// More than 100 events with a delivery in between: the cap is on pending, not lifetime.
+func TestEventCapIsPerPending(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	var ns []int
+	for i := 0; i < proc.MaxEventsPerJob; i++ {
+		n, err := proc.AppendEvent(dir, id, "x")
+		if err != nil {
+			t.Fatalf("event %d: %v", i, err)
+		}
+		ns = append(ns, n)
+	}
+	proc.MarkEventsNotified(dir, ns)
+	for i := 0; i < 20; i++ {
+		if _, err := proc.AppendEvent(dir, id, "y"); err != nil {
+			t.Fatalf("post-delivery event %d: %v", i, err)
+		}
+	}
+	if len(proc.PendingEvents(dir)) != 20 {
+		t.Fatalf("pending = %d", len(proc.PendingEvents(dir)))
+	}
+	// and the cap still bites while 100 are pending
+	for i := 0; i < proc.MaxEventsPerJob; i++ {
+		if _, err := proc.AppendEvent(dir, id, "z"); err != nil {
+			break
+		}
+	}
+	if _, err := proc.AppendEvent(dir, id, "overflow"); err == nil {
+		t.Fatal("cap not enforced at 100 pending")
+	}
+}

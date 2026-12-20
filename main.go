@@ -357,7 +357,10 @@ from the argument or, when absent, from stdin.`,
 		}
 		text := strings.Join(args, " ")
 		if text == "" {
-			b, _ := io.ReadAll(os.Stdin)
+			b, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return err
+			}
 			text = strings.TrimSpace(string(b))
 		}
 		if text == "" {

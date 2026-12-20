@@ -35,7 +35,19 @@ func AppendEvent(procDir, job, text string) (int, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
 	}
-	for n := 1; n <= MaxEventsPerJob; n++ {
+	// The cap is on PENDING events, not lifetime: a job that has had its events delivered
+	// may keep emitting, and numbers run past MaxEventsPerJob once delivered ones exist.
+	if len(PendingEvents(procDir)) >= MaxEventsPerJob {
+		return 0, fmt.Errorf("job %s already holds %d un-notified events", job, MaxEventsPerJob)
+	}
+	entries0, _ := os.ReadDir(dir)
+	next := 1
+	for _, e := range entries0 {
+		if v, err := strconv.Atoi(e.Name()); err == nil && v >= next {
+			next = v + 1
+		}
+	}
+	for n := next; ; n++ {
 		p := filepath.Join(dir, strconv.Itoa(n))
 		b, err := json.Marshal(Event{N: n, Job: job, Text: text})
 		if err != nil {
@@ -63,7 +75,6 @@ func AppendEvent(procDir, job, text string) (int, error) {
 		}
 		return n, nil
 	}
-	return 0, fmt.Errorf("job %s already holds %d events", job, MaxEventsPerJob)
 }
 
 func readEvent(procDir string, n int) (Event, bool) {

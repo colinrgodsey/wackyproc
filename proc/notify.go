@@ -429,6 +429,11 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	}
 	env, logPath := hookEnv(meta, status, nil, procDir, noticePath)
 	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
+	// Mark FIRST under the same claim pattern, then start the hooks; a hook that fails to
+	// start puts its events back so a later turn can still deliver them.
+	if err := MarkEventsNotified(procDir, eventNums(ev)); err != nil {
+		appendHookLog(logPath, fmt.Sprintf("could not mark events notified: %v", err))
+	}
 	fired := make([]string, 0, len(scripts))
 	for _, script := range scripts {
 		if err := startHookDetached(script, env, text, logPath); err != nil {
@@ -438,10 +443,10 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 		fired = append(fired, script)
 	}
 	if len(fired) == 0 {
+		for _, e := range ev {
+			_ = ReturnEventPending(procDir, e.N)
+		}
 		return HookFireResult{Skipped: "no event hook script could be started"}
-	}
-	if err := MarkEventsNotified(procDir, eventNums(ev)); err != nil {
-		appendHookLog(logPath, fmt.Sprintf("could not mark events notified: %v", err))
 	}
 	return HookFireResult{Fired: fired}
 }
