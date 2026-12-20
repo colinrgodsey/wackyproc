@@ -328,7 +328,9 @@ Unknown ids and non-terminal records exit non-zero.`,
 			return fmt.Errorf("failed to get current working directory: %w", err)
 		}
 		dir := filepath.Join(cwd, proc.ProcDirName, args[0])
-		if _, err := os.Stat(dir); err != nil && filepath.Base(cwd) == proc.ProcDirName {
+		if pd := os.Getenv("WACKYPROC_PROC_DIR"); pd != "" {
+			dir = pd
+		} else if _, err := os.Stat(dir); err != nil && filepath.Base(filepath.Dir(cwd)) == proc.ProcDirName {
 			// The hook runs with cwd inside the record dir; the record is cwd itself.
 			dir = cwd
 		}

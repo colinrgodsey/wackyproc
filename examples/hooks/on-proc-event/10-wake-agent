@@ -9,8 +9,6 @@
 # This is the watcher path: a job that watches for events stays running and notifies. The
 # exit-and-rearm path (on-proc-complete + wackyproc rearm) is for one-shot jobs.
 
-set -eu
-
 agent_id=${WACKYPROC_AGENT_ID:-}
 if [ -z "$agent_id" ]; then
 	agent_id=$(basename "$WACKYPROC_AGENT_DIR")
@@ -30,10 +28,15 @@ if [ -z "$wackypub_bin" ]; then
 	done
 fi
 if [ -z "$wackypub_bin" ]; then
+	# The events are already marked notified; hand them back so a later turn can deliver them.
+	for n in $(printf '%s' "$WACKYPROC_EVENT_N" | tr ',' ' '); do
+		"$WACKYPROC_BIN" wake-failed --event "$n" "$WACKYPROC_PROC_ID"
+	done
 	echo "event wake: wackypub not found (set WACKYPUB_BIN, or put it on PATH)" >&2
 	exit 0
 fi
 
+cd "$WACKYPROC_AGENT_DIR"
 notice=$(cat)
 
 # The prompt runs in a background subshell so the hook returns at once; on a non-zero exit
