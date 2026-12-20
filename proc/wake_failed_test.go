@@ -45,6 +45,7 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 	hc := exec.Command("sh", hook)
 	hc.Dir = cwd
 	hc.Env = append(os.Environ(),
+		"WAKE_SYNC=1",
 		"WACKYPROC_AGENT_DIR="+cwd,
 		"WACKYPROC_PROC_ID="+id,
 		"WACKYPROC_STDOUT_FILE="+filepath.Join(cwd, proc.ProcDirName, id, "out"),
