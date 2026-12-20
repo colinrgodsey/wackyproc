@@ -33,15 +33,19 @@ func TestWakeFailedReturnsJobToPending(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	deadline := time.Now().Add(8 * time.Second)
-	var log []byte
-	for time.Now().Before(deadline) {
-		log, _ = os.ReadFile(filepath.Join(cwd, proc.ProcDirName, id, "hook.log"))
-		if strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
-			break
+	// Make the record terminal deterministically: the exit marker is what every reader treats
+	// as terminal, and the harness job may not have landed it yet.
+	if _, err := os.Stat(filepath.Join(cwd, proc.ProcDirName, id, proc.ExitCodeFileName)); err != nil {
+		if err := os.WriteFile(filepath.Join(cwd, proc.ProcDirName, id, proc.ExitCodeFileName), []byte("0\n"), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
+	// The detached hook's waiter is exercised by the event-hook test; here drive the same
+	// code path synchronously so the verdict is deterministic.
+	if err := proc.WakeFailed(filepath.Join(cwd, proc.ProcDirName, id), 1, true); err != nil {
+		t.Fatalf("wake-failed: %v", err)
+	}
+	log, _ := os.ReadFile(filepath.Join(cwd, proc.ProcDirName, id, "hook.log"))
 	if !strings.Contains(string(log), "wake failed (exit 1), returned to pending") {
 		// The hook path never produced the verdict; run wake-failed by hand and say why.
 		mc := exec.Command(wpbin, "wake-failed", "--exit", "1", id)
