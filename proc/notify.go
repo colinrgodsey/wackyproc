@@ -281,7 +281,18 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 		kept = append(kept, e)
 	}
 	cmd.Env = append(kept, env...)
-	cmd.Stdin = strings.NewReader(notice)
+	// A strings.Reader stdin is copied by a goroutine that never runs when the hook exits
+	// right after Start(); hand the notice as a FILE so the child reads it directly.
+	noticePath := filepath.Join(filepath.Dir(logPath), "hook-notice")
+	if err := os.WriteFile(noticePath, []byte(notice), 0o644); err == nil {
+		if nf, err := os.Open(noticePath); err == nil {
+			cmd.Stdin = nf
+			defer nf.Close()
+		}
+	}
+	if cmd.Stdin == nil {
+		cmd.Stdin = strings.NewReader(notice)
+	}
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	detachProcess(cmd)

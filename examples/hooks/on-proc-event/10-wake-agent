@@ -39,7 +39,11 @@ if [ -z "$wackypub_bin" ]; then
 fi
 
 cd "$WACKYPROC_AGENT_DIR"
-notice=$(cat)
+if [ -s "$WACKYPROC_NOTICE_FILE" ]; then
+	notice=$(cat "$WACKYPROC_NOTICE_FILE")
+else
+	notice=$(cat)
+fi
 
 # The prompt runs in a background subshell so the hook returns at once; on a non-zero exit
 # the events go back to pending, one wake-failed --event per number.
