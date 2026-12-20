@@ -208,7 +208,7 @@ func TestEventSortOrder(t *testing.T) {
 func TestNotifyCLISurface(t *testing.T) {
 	binary := buildWackyproc(t)
 	cwd := setupTestEnv(t)
-	out, err := runCmd(t, binary, cwd, "notify", "hi")
+	out, err := runCmdEnv(t, binary, cwd, []string{"WACKYPROC_ID="}, []string{"notify", "hi"})
 	if err == nil {
 		t.Fatalf("notify outside a job must refuse, got %q", out)
 	}
