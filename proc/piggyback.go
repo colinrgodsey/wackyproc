@@ -176,7 +176,6 @@ func WriteHookOutput(w io.Writer, out HookOutput) error {
 	return err
 }
 
-
 // EventReport renders pending events oldest-first for the continuation turn.
 func EventReport(events []Event) string {
 	if len(events) == 0 {
