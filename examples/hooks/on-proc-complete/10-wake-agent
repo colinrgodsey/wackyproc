@@ -75,17 +75,19 @@ fi
 record_dir=$(dirname "$WACKYPROC_STDOUT_FILE")
 # setsid keeps the waiter alive after this hook exits; its output goes to the record's
 # hook.log explicitly so a closed stdout cannot SIGPIPE it.
-waiter() {
-	env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN "$0" agent prompt "$1" "$2" >/dev/null
+# The waiter is a real command setsid can exec: sh -c with positional args, not a shell
+# function (setsid cannot exec a function) and not $0..$4 (a function would recurse).
+BODY='
+	env -u AGENT2AGENT -u WACKYPUB_CALL_CHAIN -u WACKYPROC_PROC_DIR "$1" agent prompt "$2" "$3" >/dev/null
 	code=$?
 	if [ "$code" -ne 0 ]; then
-		"$3" wake-failed --force --exit "$code" "$4"
+		"$4" wake-failed --force --exit "$code" "$5"
 	fi
-}
+'
 if [ "${WAKE_SYNC:-0}" = "1" ]; then
-	waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1
+	sh -c "$BODY" waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1
 else
-	setsid waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1 &
+	setsid sh -c "$BODY" waiter "$wackypub_bin" "$agent_id" "$notice" "$WACKYPROC_BIN" "$WACKYPROC_PROC_ID" >>"$record_dir/hook.log" 2>&1 &
 fi
 
 exit 0
