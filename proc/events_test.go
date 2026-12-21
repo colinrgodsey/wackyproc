@@ -308,3 +308,40 @@ func TestEventHookEnvHasNoJobVars(t *testing.T) {
 		t.Fatalf("hook env leaked job vars: %s", hl)
 	}
 }
+
+// The hook stdin survives a hook that exits right after Start().
+func TestHookStdinSurvivesImmediateExit(t *testing.T) {
+	cwd := setupTestEnv(t)
+	agent := t.TempDir()
+	id := runningJob(t, cwd)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPUB_ROOT"), []byte(""), 0o644)
+	out := filepath.Join(t.TempDir(), "got.txt")
+	writeEventHook(t, agent, "cat > "+out)
+	meta, err := proc.ReadMetaForID(filepath.Join(cwd, proc.ProcDirName, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.AgentDir = agent
+	proc.AppendEvent(filepath.Join(cwd, proc.ProcDirName, id), id, "the-notice")
+	res := proc.MaybeFireEventHooks(meta, filepath.Join(cwd, proc.ProcDirName, id))
+	if len(res.Fired) == 0 {
+		t.Fatalf("hook did not fire: %+v", res)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var b []byte
+	for time.Now().Before(deadline) {
+		b, _ = os.ReadFile(out)
+		if len(b) > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.Contains(string(b), "the-notice") {
+		t.Fatalf("hook stdin lost the notice: %q", b)
+	}
+	// Each hook must get its own notice file; a shared one would race sibling hooks.
+	matches, _ := filepath.Glob(filepath.Join(cwd, proc.ProcDirName, id, "hook-notice.*"))
+	if len(matches) == 0 {
+		t.Fatal("no per-hook notice file written")
+	}
+}
