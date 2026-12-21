@@ -425,6 +425,26 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if len(ev) == 0 {
 		return HookFireResult{Quiet: true}
 	}
+	// Claim before building the notice/env so a losing path never wakes on an event it does
+	// not own.
+	claimed, err := MarkEventsNotified(procDir, eventNums(ev))
+	if err != nil {
+		return HookFireResult{Skipped: err.Error()}
+	}
+	claimSet := map[int]bool{}
+	for _, n := range claimed {
+		claimSet[n] = true
+	}
+	var owned []Event
+	for _, e := range ev {
+		if claimSet[e.N] {
+			owned = append(owned, e)
+		}
+	}
+	ev = owned
+	if len(ev) == 0 {
+		return HookFireResult{Quiet: true}
+	}
 	agentDir := meta.AgentFolder()
 	if agentDir == "" {
 		return HookFireResult{Skipped: errNoAgentDir.Error(), Quiet: true}
@@ -478,21 +498,6 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
 	// Mark FIRST under the same claim pattern, then start the hooks; a hook that fails to
 	// start puts its events back so a later turn can still deliver them.
-	claimed, err := MarkEventsNotified(procDir, eventNums(ev))
-	if err != nil {
-		appendHookLog(logPath, fmt.Sprintf("could not mark events notified: %v", err))
-	}
-	claimSet := map[int]bool{}
-	for _, n := range claimed {
-		claimSet[n] = true
-	}
-	var ev2 []Event
-	for _, e := range ev {
-		if claimSet[e.N] {
-			ev2 = append(ev2, e)
-		}
-	}
-	ev = ev2
 	fired := make([]string, 0, len(scripts))
 	for _, script := range scripts {
 		if err := startHookDetached(script, env, text, logPath); err != nil {

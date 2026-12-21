@@ -406,3 +406,48 @@ func TestAppendPrunesDelivered(t *testing.T) {
 		t.Fatal("delivered event not pruned")
 	}
 }
+
+// A caller that loses the claim wakes on nothing.
+func TestLosingClaimNoWake(t *testing.T) {
+	cwd := setupTestEnv(t)
+	agent := t.TempDir()
+	id := runningJob(t, cwd)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPROC_ROOT"), []byte(""), 0o644)
+	writeEventHook(t, agent, "echo woken")
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Claim it first so MaybeFireEventHooks loses.
+	if _, err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := proc.ReadMetaForID(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.AgentDir = agent
+	res := proc.MaybeFireEventHooks(meta, dir)
+	if len(res.Fired) != 0 {
+		t.Fatalf("losing path still woke: %+v", res)
+	}
+}
+
+// The piggyback hands over only the events it claimed.
+func TestPiggybackLosingClaimFiltersReport(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+		t.Fatal(err)
+	}
+	res := proc.EndOfTurnPiggyback(cwd, []byte("{"can_continue":true}"), os.Stderr)
+	if strings.Contains(res.Output, "[wackyproc event]") {
+		t.Fatalf("piggyback reported a lost event: %s", res.Output)
+	}
+}

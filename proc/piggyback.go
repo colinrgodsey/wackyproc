@@ -118,6 +118,7 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 	if len(surfaced) == 0 && len(events) == 0 {
 		return PiggybackResult{Skipped: "nothing could be handed over"}
 	}
+	claimedEvents := make([]Event, 0, len(events))
 	for _, ev := range events {
 		claimed, err := MarkEventsNotified(filepath.Join(cwd, ProcDirName, ev.Job), []int{ev.N})
 		if err != nil {
@@ -126,12 +127,13 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 		if len(claimed) == 0 {
 			continue
 		}
+		claimedEvents = append(claimedEvents, ev)
 	}
 	return PiggybackResult{
 		Output: HookOutput{Action: &HookAction{
 			Type:   endOfTurnContinuationType,
 			Reason: "wackyproc-piggyback",
-			Output: PiggybackReport(pending, surfaced) + EventReport(events),
+			Output: PiggybackReport(pending, surfaced) + EventReport(claimedEvents),
 		}},
 		Surfaced: surfaced,
 	}
