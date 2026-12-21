@@ -425,6 +425,17 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if len(ev) == 0 {
 		return HookFireResult{Quiet: true}
 	}
+	agentDir := meta.AgentFolder()
+	if agentDir == "" {
+		return HookFireResult{Skipped: errNoAgentDir.Error(), Quiet: true}
+	}
+	scripts, err := DiscoverEventHooks(agentDir)
+	if err != nil {
+		return HookFireResult{Skipped: err.Error()}
+	}
+	if len(scripts) == 0 {
+		return HookFireResult{Skipped: "no " + EventHookEvent + " hooks registered", Quiet: true}
+	}
 	// Claim before building the notice/env so a losing path never wakes on an event it does
 	// not own.
 	claimed, err := MarkEventsNotified(procDir, eventNums(ev))
@@ -444,17 +455,6 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	ev = owned
 	if len(ev) == 0 {
 		return HookFireResult{Quiet: true}
-	}
-	agentDir := meta.AgentFolder()
-	if agentDir == "" {
-		return HookFireResult{Skipped: errNoAgentDir.Error(), Quiet: true}
-	}
-	scripts, err := DiscoverEventHooks(agentDir)
-	if err != nil {
-		return HookFireResult{Skipped: err.Error()}
-	}
-	if len(scripts) == 0 {
-		return HookFireResult{Skipped: "no " + EventHookEvent + " hooks registered", Quiet: true}
 	}
 	busy, err := SessionLockBusy(agentDir)
 	if err != nil {

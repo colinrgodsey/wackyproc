@@ -129,6 +129,9 @@ func EndOfTurnPiggyback(cwd string, payloadJSON []byte, stderr io.Writer) Piggyb
 		}
 		claimedEvents = append(claimedEvents, ev)
 	}
+	if len(claimedEvents) == 0 && len(surfaced) == 0 {
+		return PiggybackResult{Skipped: "all event claims lost"}
+	}
 	return PiggybackResult{
 		Output: HookOutput{Action: &HookAction{
 			Type:   endOfTurnContinuationType,

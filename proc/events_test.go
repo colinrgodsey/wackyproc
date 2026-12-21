@@ -419,8 +419,8 @@ func TestLosingClaimNoWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Claim it first so MaybeFireEventHooks loses.
-	if _, err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+	// Place the claim file first so MaybeFireEventHooks loses the claim for real.
+	if err := os.WriteFile(filepath.Join(dir, "events", strconv.Itoa(n)+".claim"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	meta, err := proc.ReadMetaForID(dir)
@@ -443,7 +443,7 @@ func TestPiggybackLosingClaimFiltersReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "events", strconv.Itoa(n)+".claim"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res := proc.EndOfTurnPiggyback(cwd, []byte(`{"can_continue":true}`), os.Stderr)
