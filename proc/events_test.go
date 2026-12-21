@@ -446,7 +446,7 @@ func TestPiggybackLosingClaimFiltersReport(t *testing.T) {
 	if _, err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
 		t.Fatal(err)
 	}
-	res := proc.EndOfTurnPiggyback(cwd, []byte("{"can_continue":true}"), os.Stderr)
+	res := proc.EndOfTurnPiggyback(cwd, []byte(`{"can_continue":true}`), os.Stderr)
 	if strings.Contains(res.Output, "[wackyproc event]") {
 		t.Fatalf("piggyback reported a lost event: %s", res.Output)
 	}
