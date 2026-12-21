@@ -72,6 +72,7 @@ func AppendEvent(procDir, job, text string) (int, error) {
 		if err := f.Close(); err != nil {
 			_ = os.Remove(p)
 			return 0, err
+		}
 		// Prune delivered events now that n is claimed, so numbering stays stable.
 		for _, e := range entries0 {
 			if v, err := strconv.Atoi(e.Name()); err == nil && v < n {
@@ -81,7 +82,6 @@ func AppendEvent(procDir, job, text string) (int, error) {
 				}
 			}
 		}
-		return n, nil
 		return n, nil
 	}
 }
