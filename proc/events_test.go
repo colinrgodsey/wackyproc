@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -343,5 +344,54 @@ func TestHookStdinSurvivesImmediateExit(t *testing.T) {
 	matches, _ := filepath.Glob(filepath.Join(cwd, proc.ProcDirName, id, "hook-notice.*"))
 	if len(matches) != 0 {
 		t.Fatalf("notice file not cleaned up: %v", matches)
+	}
+}
+
+// The claim stops a second delivery path from taking the same event.
+func TestEventClaimPreventsDoubleDelivery(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+		t.Fatal(err)
+	}
+	// A second mark of the same event must not re-deliver: the claim is gone only when the
+	// event is returned.
+	if err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+		t.Fatal(err)
+	}
+	if len(proc.PendingEvents(dir)) != 0 {
+		t.Fatal("event still pending after mark")
+	}
+	proc.ReturnEventPending(dir, n)
+	if len(proc.PendingEvents(dir)) != 1 {
+		t.Fatal("returned event not pending")
+	}
+	// and it can be claimed and delivered again
+	if err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// AppendEvent prunes delivered events and numbering continues past them.
+func TestAppendPrunesDelivered(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n1, _ := proc.AppendEvent(dir, id, "a")
+	proc.MarkEventsNotified(dir, []int{n1})
+	n2, err := proc.AppendEvent(dir, id, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n2 <= n1 {
+		t.Fatalf("numbering did not continue: %d after %d", n2, n1)
+	}
+	if _, err := os.Stat(filepath.Join(dir, strconv.Itoa(n1))); err == nil {
+		t.Fatal("delivered event not pruned")
 	}
 }

@@ -47,6 +47,16 @@ func AppendEvent(procDir, job, text string) (int, error) {
 			next = v + 1
 		}
 	}
+	// Delivered events are pruned here, not at wake time, so an async wake-failed --event
+	// can still find its event; numbering continues past the pruned ones.
+	for _, e := range entries0 {
+		if v, err := strconv.Atoi(e.Name()); err == nil && v < next {
+			if ev, ok := readEvent(procDir, v); ok && ev.Notified {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+				_ = os.Remove(filepath.Join(dir, e.Name()+".claim"))
+			}
+		}
+	}
 	for n := next; ; n++ {
 		p := filepath.Join(dir, strconv.Itoa(n))
 		b, err := json.Marshal(Event{N: n, Job: job, Text: text})
@@ -168,6 +178,7 @@ func ReturnEventPending(procDir string, n int) error {
 		return fmt.Errorf("event %d not found in %s", n, procDir)
 	}
 	ev.Notified = false
+	_ = os.Remove(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"))
 	nb, err := json.Marshal(ev)
 	if err != nil {
 		return err

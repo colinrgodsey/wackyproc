@@ -489,9 +489,6 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 		}
 		fired = append(fired, script)
 	}
-	if len(fired) > 0 {
-		PruneEvents(procDir, eventNums(ev))
-	}
 	if len(fired) == 0 {
 		for _, e := range ev {
 			_ = ReturnEventPending(procDir, e.N)
