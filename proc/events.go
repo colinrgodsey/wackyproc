@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -78,12 +79,21 @@ func AppendEvent(procDir, job, text string) (int, error) {
 		}
 		// Prune delivered events now that n is claimed, so numbering stays stable.
 		for _, e := range entries0 {
+			if strings.HasSuffix(e.Name(), ".claim") {
+				// Orphan claim: its event is gone, so drop it.
+				if _, err := os.Stat(filepath.Join(dir, strings.TrimSuffix(e.Name(), ".claim"))); err != nil {
+					_ = os.Remove(filepath.Join(dir, e.Name()))
+				}
+				continue
+			}
 			if v, err := strconv.Atoi(e.Name()); err == nil && v < n {
 				if ev, ok := readEvent(procDir, v); ok && ev.Notified {
-					// Only prune claims older than a minute so a hook batch in flight keeps its claim.
-					if ci, cerr := os.Stat(filepath.Join(dir, e.Name()+".claim")); cerr == nil && time.Since(ci.ModTime()) > time.Minute {
-						_ = os.Remove(filepath.Join(dir, e.Name()+".claim"))
+					// Skip BOTH the event and a fresh claim so an in-flight wake-failed --event
+					// still finds its event; only an old claim is pruned.
+					if ci, cerr := os.Stat(filepath.Join(dir, e.Name()+".claim")); cerr == nil && time.Since(ci.ModTime()) <= time.Minute {
+						continue
 					}
+					_ = os.Remove(filepath.Join(dir, e.Name()+".claim"))
 					_ = os.Remove(filepath.Join(dir, e.Name()))
 				}
 			}
