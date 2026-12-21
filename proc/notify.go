@@ -436,6 +436,13 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if len(scripts) == 0 {
 		return HookFireResult{Skipped: "no " + EventHookEvent + " hooks registered", Quiet: true}
 	}
+	busy, err := SessionLockBusy(agentDir)
+	if err != nil {
+		return HookFireResult{Skipped: fmt.Sprintf("session lock probe failed: %v", err)}
+	}
+	if busy {
+		return HookFireResult{Skipped: "agent is mid-turn: event wake skipped rather than queued"}
+	}
 	// Claim before building the notice/env so a losing path never wakes on an event it does
 	// not own.
 	claimed, err := MarkEventsNotified(procDir, eventNums(ev))
@@ -455,13 +462,6 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	ev = owned
 	if len(ev) == 0 {
 		return HookFireResult{Quiet: true}
-	}
-	busy, err := SessionLockBusy(agentDir)
-	if err != nil {
-		return HookFireResult{Skipped: fmt.Sprintf("session lock probe failed: %v", err)}
-	}
-	if busy {
-		return HookFireResult{Skipped: "agent is mid-turn: event wake skipped rather than queued"}
 	}
 	text := ""
 	for _, e := range ev {

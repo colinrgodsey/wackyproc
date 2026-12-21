@@ -451,3 +451,36 @@ func TestPiggybackLosingClaimFiltersReport(t *testing.T) {
 		t.Fatalf("piggyback reported a lost event: %s", res.Output.Action.Output)
 	}
 }
+
+// An event emitted while the agent is busy is still deliverable by the piggyback.
+func TestBusyEventDeliverableByPiggyback(t *testing.T) {
+	cwd := setupTestEnv(t)
+	agent := t.TempDir()
+	id := runningJob(t, cwd)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPROC_ROOT"), []byte(""), 0o644)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := holdSessionLock(t, agent)
+	defer release()
+	meta, err := proc.ReadMetaForID(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.AgentDir = agent
+	res := proc.MaybeFireEventHooks(meta, dir)
+	if len(res.Fired) != 0 {
+		t.Fatalf("busy agent woke: %+v", res)
+	}
+	// the event is still pending and the piggyback can hand it over
+	if len(proc.PendingEvents(dir)) != 1 {
+		t.Fatal("busy agent swallowed the event")
+	}
+	res2 := proc.EndOfTurnPiggyback(cwd, []byte(`{"can_continue":true}`), os.Stderr)
+	if res2.Output.Action == nil || !strings.Contains(res2.Output.Action.Output, "[wackyproc event]") {
+		t.Fatalf("piggyback did not deliver the busy event: %+v", res2)
+	}
+	_ = n
+}
