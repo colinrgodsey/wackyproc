@@ -458,6 +458,7 @@ func TestBusyEventDeliverableByPiggyback(t *testing.T) {
 	agent := t.TempDir()
 	id := runningJob(t, cwd)
 	_ = os.WriteFile(filepath.Join(agent, "WACKYPROC_ROOT"), []byte(""), 0o644)
+	writeEventHook(t, agent, "echo woken")
 	dir := filepath.Join(cwd, proc.ProcDirName, id)
 	n, err := proc.AppendEvent(dir, id, "x")
 	if err != nil {
@@ -483,4 +484,30 @@ func TestBusyEventDeliverableByPiggyback(t *testing.T) {
 		t.Fatalf("piggyback did not deliver the busy event: %+v", res2)
 	}
 	_ = n
+}
+
+// A failed write leaves no stale claim and reports the event as unclaimed.
+func TestMarkWriteFailureReleasesClaim(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := filepath.Join(dir, "events")
+	if err := os.Chmod(ed, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(ed, 0o755)
+	claimed, err := proc.MarkEventsNotified(dir, []int{n})
+	if err == nil {
+		t.Fatal("write failure not reported")
+	}
+	if len(claimed) != 0 {
+		t.Fatalf("failed write still claimed: %v", claimed)
+	}
+	if _, err := os.Stat(filepath.Join(ed, strconv.Itoa(n)+".claim")); err == nil {
+		t.Fatal("stale claim left after failed write")
+	}
 }

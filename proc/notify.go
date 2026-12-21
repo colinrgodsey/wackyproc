@@ -295,8 +295,8 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 	}
 	cmd.Stdin = nf
 	defer nf.Close()
-	// The child holds the fd; drop the file once the hook has started so records do not
-	// accumulate one notice per hook.
+	// The child holds the fd; drop the file before Start so records do not accumulate one
+	// notice per hook (the fd survives the unlink).
 	_ = os.Remove(noticePath)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
