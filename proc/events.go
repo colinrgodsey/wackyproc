@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"sync/atomic"
+	"time"
 )
 
 // EventsDirName is the per-job folder holding event files emitted by a running job's
@@ -79,8 +80,11 @@ func AppendEvent(procDir, job, text string) (int, error) {
 		for _, e := range entries0 {
 			if v, err := strconv.Atoi(e.Name()); err == nil && v < n {
 				if ev, ok := readEvent(procDir, v); ok && ev.Notified {
+					// Only prune claims older than a minute so a hook batch in flight keeps its claim.
+					if ci, cerr := os.Stat(filepath.Join(dir, e.Name()+".claim")); cerr == nil && time.Since(ci.ModTime()) > time.Minute {
+						_ = os.Remove(filepath.Join(dir, e.Name()+".claim"))
+					}
 					_ = os.Remove(filepath.Join(dir, e.Name()))
-					_ = os.Remove(filepath.Join(dir, e.Name()+".claim"))
 				}
 			}
 		}
@@ -170,7 +174,7 @@ func MarkEventsNotified(procDir string, ns []int) ([]int, error) {
 		claimed = append(claimed, n)
 		ev.Notified = true
 		if nb, err := json.Marshal(ev); err == nil {
-			if err := writeAtomic(p, nb); err != nil {
+			if err := writeEventFile(p, nb); err != nil {
 				_ = os.Remove(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"))
 				claimed = claimed[:len(claimed)-1]
 				return claimed, err
@@ -213,3 +217,6 @@ func writeAtomic(path string, b []byte) error {
 	}
 	return os.Rename(tmp, path)
 }
+
+// writeEventFile is the swap point tests use to force a write failure.
+var writeEventFile = writeAtomic

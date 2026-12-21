@@ -1,6 +1,7 @@
 package proc_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -495,11 +496,9 @@ func TestMarkWriteFailureReleasesClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ed := filepath.Join(dir, "events")
-	if err := os.Chmod(ed, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(ed, 0o755)
+	orig := writeEventFile
+	writeEventFile = func(string, []byte) error { return errors.New("boom") }
+	defer func() { writeEventFile = orig }()
 	claimed, err := proc.MarkEventsNotified(dir, []int{n})
 	if err == nil {
 		t.Fatal("write failure not reported")
