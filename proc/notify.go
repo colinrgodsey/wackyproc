@@ -295,6 +295,9 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 	}
 	cmd.Stdin = nf
 	defer nf.Close()
+	// The child holds the fd; drop the file before Start so records do not accumulate one
+	// notice per hook (the fd survives the unlink).
+	_ = os.Remove(noticePath)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	detachProcess(cmd)
@@ -440,6 +443,26 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	if busy {
 		return HookFireResult{Skipped: "agent is mid-turn: event wake skipped rather than queued"}
 	}
+	// Claim before building the notice/env so a losing path never wakes on an event it does
+	// not own.
+	claimed, err := MarkEventsNotified(procDir, eventNums(ev))
+	if err != nil {
+		return HookFireResult{Skipped: err.Error()}
+	}
+	claimSet := map[int]bool{}
+	for _, n := range claimed {
+		claimSet[n] = true
+	}
+	var owned []Event
+	for _, e := range ev {
+		if claimSet[e.N] {
+			owned = append(owned, e)
+		}
+	}
+	ev = owned
+	if len(ev) == 0 {
+		return HookFireResult{Quiet: true}
+	}
 	text := ""
 	for _, e := range ev {
 		if text != "" {
@@ -475,9 +498,6 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 	env = append(env, "WACKYPROC_EVENT_N="+strings.Join(nums, ","))
 	// Mark FIRST under the same claim pattern, then start the hooks; a hook that fails to
 	// start puts its events back so a later turn can still deliver them.
-	if err := MarkEventsNotified(procDir, eventNums(ev)); err != nil {
-		appendHookLog(logPath, fmt.Sprintf("could not mark events notified: %v", err))
-	}
 	fired := make([]string, 0, len(scripts))
 	for _, script := range scripts {
 		if err := startHookDetached(script, env, text, logPath); err != nil {

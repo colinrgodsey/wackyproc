@@ -2,12 +2,16 @@ package proc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // EventsDirName is the per-job folder holding event files emitted by a running job's
@@ -73,6 +77,27 @@ func AppendEvent(procDir, job, text string) (int, error) {
 			_ = os.Remove(p)
 			return 0, err
 		}
+		// Prune delivered events now that n is claimed, so numbering stays stable.
+		for _, e := range entries0 {
+			if strings.HasSuffix(e.Name(), ".claim") {
+				// Orphan claim: its event is gone, so drop it.
+				if _, err := os.Stat(filepath.Join(dir, strings.TrimSuffix(e.Name(), ".claim"))); err != nil {
+					_ = os.Remove(filepath.Join(dir, e.Name()))
+				}
+				continue
+			}
+			if v, err := strconv.Atoi(e.Name()); err == nil && v < n {
+				if ev, ok := readEvent(procDir, v); ok && ev.Notified {
+					// Skip BOTH the event and a fresh claim so an in-flight wake-failed --event
+					// still finds its event; only an old claim is pruned.
+					if ci, cerr := os.Stat(filepath.Join(dir, e.Name()+".claim")); cerr == nil && time.Since(ci.ModTime()) <= time.Minute {
+						continue
+					}
+					_ = os.Remove(filepath.Join(dir, e.Name()+".claim"))
+					_ = os.Remove(filepath.Join(dir, e.Name()))
+				}
+			}
+		}
 		return n, nil
 	}
 }
@@ -137,22 +162,36 @@ func PendingEventsAll(cwd string, cap int) []Event {
 	return out
 }
 
-// MarkEventsNotified sets the notified flag on the given events of one job.
-func MarkEventsNotified(procDir string, ns []int) error {
+// MarkEventsNotified claims and marks the given events of one job; it returns the ones it
+// actually claimed so a caller never delivers an event another path already took.
+func MarkEventsNotified(procDir string, ns []int) ([]int, error) {
+	var claimed []int
 	for _, n := range ns {
 		p := filepath.Join(eventsDir(procDir), strconv.Itoa(n))
 		ev, ok := readEvent(procDir, n)
 		if !ok {
 			continue
 		}
+		// Claim the event so the piggyback and the idle wake cannot both deliver it.
+		cf, err := os.OpenFile(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				continue
+			}
+			return claimed, err
+		}
+		_ = cf.Close()
+		claimed = append(claimed, n)
 		ev.Notified = true
 		if nb, err := json.Marshal(ev); err == nil {
-			if err := writeAtomic(p, nb); err != nil {
-				return err
+			if err := WriteEventFile(p, nb); err != nil {
+				_ = os.Remove(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"))
+				claimed = claimed[:len(claimed)-1]
+				return claimed, err
 			}
 		}
 	}
-	return nil
+	return claimed, nil
 }
 
 // ReturnEventPending is the event half of wake-failed: a failed wake puts the event back.
@@ -162,6 +201,7 @@ func ReturnEventPending(procDir string, n int) error {
 		return fmt.Errorf("event %d not found in %s", n, procDir)
 	}
 	ev.Notified = false
+	_ = os.Remove(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"))
 	nb, err := json.Marshal(ev)
 	if err != nil {
 		return err
@@ -187,3 +227,6 @@ func writeAtomic(path string, b []byte) error {
 	}
 	return os.Rename(tmp, path)
 }
+
+// WriteEventFile is the swap point tests use to force a write failure.
+var WriteEventFile = writeAtomic

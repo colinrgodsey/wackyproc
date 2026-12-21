@@ -1,9 +1,11 @@
 package proc_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -119,7 +121,7 @@ func TestFailedEventWakeReturned(t *testing.T) {
 	if _, err := proc.AppendEvent(dir, id, "x"); err != nil {
 		t.Fatal(err)
 	}
-	proc.MarkEventsNotified(dir, []int{1})
+	_, _ = proc.MarkEventsNotified(dir, []int{1})
 	proc.ReturnEventPending(dir, 1)
 	if len(proc.PendingEvents(dir)) != 1 {
 		t.Fatal("event not pending after failed wake")
@@ -247,7 +249,7 @@ func TestEventCapIsPerPending(t *testing.T) {
 		}
 		ns = append(ns, n)
 	}
-	proc.MarkEventsNotified(dir, ns)
+	_, _ = proc.MarkEventsNotified(dir, ns)
 	for i := 0; i < 20; i++ {
 		if _, err := proc.AppendEvent(dir, id, "y"); err != nil {
 			t.Fatalf("post-delivery event %d: %v", i, err)
@@ -339,9 +341,175 @@ func TestHookStdinSurvivesImmediateExit(t *testing.T) {
 	if !strings.Contains(string(b), "the-notice") {
 		t.Fatalf("hook stdin lost the notice: %q", b)
 	}
-	// Each hook must get its own notice file; a shared one would race sibling hooks.
+	// The per-hook notice file is removed once the hook has started (the child holds the fd).
 	matches, _ := filepath.Glob(filepath.Join(cwd, proc.ProcDirName, id, "hook-notice.*"))
-	if len(matches) == 0 {
-		t.Fatal("no per-hook notice file written")
+	if len(matches) != 0 {
+		t.Fatalf("notice file not cleaned up: %v", matches)
+	}
+}
+
+// The claim stops a second delivery path from taking the same event.
+func TestEventClaimPreventsDoubleDelivery(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := proc.MarkEventsNotified(dir, []int{n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed) != 1 || claimed[0] != n {
+		t.Fatalf("first mark did not claim: %v", claimed)
+	}
+	// A second mark of the same event must claim nothing: the claim is exclusive.
+	claimed2, err := proc.MarkEventsNotified(dir, []int{n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed2) != 0 {
+		t.Fatalf("second mark claimed again: %v", claimed2)
+	}
+	if len(proc.PendingEvents(dir)) != 0 {
+		t.Fatal("event still pending after mark")
+	}
+	proc.ReturnEventPending(dir, n)
+	if len(proc.PendingEvents(dir)) != 1 {
+		t.Fatal("returned event not pending")
+	}
+	// and it can be claimed and delivered again after the return cleared the claim
+	claimed3, err := proc.MarkEventsNotified(dir, []int{n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed3) != 1 {
+		t.Fatalf("returned event not re-claimable: %v", claimed3)
+	}
+}
+
+// AppendEvent prunes delivered events and numbering continues past them.
+func TestAppendPrunesDelivered(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n1, _ := proc.AppendEvent(dir, id, "a")
+	claimed, _ := proc.MarkEventsNotified(dir, []int{n1})
+	_ = claimed
+	_ = os.Remove(filepath.Join(dir, "events", strconv.Itoa(n1)+".claim"))
+	n2, err := proc.AppendEvent(dir, id, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n2 <= n1 {
+		t.Fatalf("numbering did not continue: %d after %d", n2, n1)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "events", strconv.Itoa(n1))); err == nil {
+		t.Fatal("delivered event not pruned")
+	}
+}
+
+// A caller that loses the claim wakes on nothing.
+func TestLosingClaimNoWake(t *testing.T) {
+	cwd := setupTestEnv(t)
+	agent := t.TempDir()
+	id := runningJob(t, cwd)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPROC_ROOT"), []byte(""), 0o644)
+	writeEventHook(t, agent, "echo woken")
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Place the claim file first so MaybeFireEventHooks loses the claim for real.
+	if err := os.WriteFile(filepath.Join(dir, "events", strconv.Itoa(n)+".claim"), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := proc.ReadMetaForID(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.AgentDir = agent
+	res := proc.MaybeFireEventHooks(meta, dir)
+	if len(res.Fired) != 0 {
+		t.Fatalf("losing path still woke: %+v", res)
+	}
+}
+
+// The piggyback hands over only the events it claimed.
+func TestPiggybackLosingClaimFiltersReport(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "events", strconv.Itoa(n)+".claim"), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := proc.EndOfTurnPiggyback(cwd, []byte(`{"can_continue":true}`), os.Stderr)
+	if res.Output.Action != nil && strings.Contains(res.Output.Action.Output, "[wackyproc event]") {
+		t.Fatalf("piggyback reported a lost event: %s", res.Output.Action.Output)
+	}
+}
+
+// An event emitted while the agent is busy is still deliverable by the piggyback.
+func TestBusyEventDeliverableByPiggyback(t *testing.T) {
+	cwd := setupTestEnv(t)
+	agent := t.TempDir()
+	id := runningJob(t, cwd)
+	_ = os.WriteFile(filepath.Join(agent, "WACKYPROC_ROOT"), []byte(""), 0o644)
+	writeEventHook(t, agent, "echo woken")
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := holdSessionLock(t, agent)
+	defer release()
+	meta, err := proc.ReadMetaForID(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.AgentDir = agent
+	res := proc.MaybeFireEventHooks(meta, dir)
+	if len(res.Fired) != 0 {
+		t.Fatalf("busy agent woke: %+v", res)
+	}
+	// the event is still pending and the piggyback can hand it over
+	if len(proc.PendingEvents(dir)) != 1 {
+		t.Fatal("busy agent swallowed the event")
+	}
+	res2 := proc.EndOfTurnPiggyback(cwd, []byte(`{"can_continue":true}`), os.Stderr)
+	if res2.Output.Action == nil || !strings.Contains(res2.Output.Action.Output, "[wackyproc event]") {
+		t.Fatalf("piggyback did not deliver the busy event: %+v", res2)
+	}
+	_ = n
+}
+
+// A failed write leaves no stale claim and reports the event as unclaimed.
+func TestMarkWriteFailureReleasesClaim(t *testing.T) {
+	cwd := setupTestEnv(t)
+	id := runningJob(t, cwd)
+	dir := filepath.Join(cwd, proc.ProcDirName, id)
+	n, err := proc.AppendEvent(dir, id, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := filepath.Join(dir, "events")
+	orig := proc.WriteEventFile
+	proc.WriteEventFile = func(string, []byte) error { return errors.New("boom") }
+	defer func() { proc.WriteEventFile = orig }()
+	claimed, err := proc.MarkEventsNotified(dir, []int{n})
+	if err == nil {
+		t.Fatal("write failure not reported")
+	}
+	if len(claimed) != 0 {
+		t.Fatalf("failed write still claimed: %v", claimed)
+	}
+	if _, err := os.Stat(filepath.Join(ed, strconv.Itoa(n)+".claim")); err == nil {
+		t.Fatal("stale claim left after failed write")
 	}
 }
