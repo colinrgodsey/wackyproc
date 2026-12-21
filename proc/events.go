@@ -47,16 +47,6 @@ func AppendEvent(procDir, job, text string) (int, error) {
 			next = v + 1
 		}
 	}
-	// Delivered events are pruned here, not at wake time, so an async wake-failed --event
-	// can still find its event; numbering continues past the pruned ones.
-	for _, e := range entries0 {
-		if v, err := strconv.Atoi(e.Name()); err == nil && v < next {
-			if ev, ok := readEvent(procDir, v); ok && ev.Notified {
-				_ = os.Remove(filepath.Join(dir, e.Name()))
-				_ = os.Remove(filepath.Join(dir, e.Name()+".claim"))
-			}
-		}
-	}
 	for n := next; ; n++ {
 		p := filepath.Join(dir, strconv.Itoa(n))
 		b, err := json.Marshal(Event{N: n, Job: job, Text: text})
@@ -147,8 +137,10 @@ func PendingEventsAll(cwd string, cap int) []Event {
 	return out
 }
 
-// MarkEventsNotified sets the notified flag on the given events of one job.
-func MarkEventsNotified(procDir string, ns []int) error {
+// MarkEventsNotified claims and marks the given events of one job; it returns the ones it
+// actually claimed so a caller never delivers an event another path already took.
+func MarkEventsNotified(procDir string, ns []int) ([]int, error) {
+	var claimed []int
 	for _, n := range ns {
 		p := filepath.Join(eventsDir(procDir), strconv.Itoa(n))
 		ev, ok := readEvent(procDir, n)
@@ -161,14 +153,15 @@ func MarkEventsNotified(procDir string, ns []int) error {
 			continue
 		}
 		_ = cf.Close()
+		claimed = append(claimed, n)
 		ev.Notified = true
 		if nb, err := json.Marshal(ev); err == nil {
 			if err := writeAtomic(p, nb); err != nil {
-				return err
+				return claimed, err
 			}
 		}
 	}
-	return nil
+	return claimed, nil
 }
 
 // ReturnEventPending is the event half of wake-failed: a failed wake puts the event back.

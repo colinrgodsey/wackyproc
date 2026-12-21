@@ -120,7 +120,7 @@ func TestFailedEventWakeReturned(t *testing.T) {
 	if _, err := proc.AppendEvent(dir, id, "x"); err != nil {
 		t.Fatal(err)
 	}
-	proc.MarkEventsNotified(dir, []int{1})
+	_, _ = proc.MarkEventsNotified(dir, []int{1})
 	proc.ReturnEventPending(dir, 1)
 	if len(proc.PendingEvents(dir)) != 1 {
 		t.Fatal("event not pending after failed wake")
@@ -248,7 +248,7 @@ func TestEventCapIsPerPending(t *testing.T) {
 		}
 		ns = append(ns, n)
 	}
-	proc.MarkEventsNotified(dir, ns)
+	_, _ = proc.MarkEventsNotified(dir, ns)
 	for i := 0; i < 20; i++ {
 		if _, err := proc.AppendEvent(dir, id, "y"); err != nil {
 			t.Fatalf("post-delivery event %d: %v", i, err)
@@ -356,13 +356,20 @@ func TestEventClaimPreventsDoubleDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+	claimed, err := proc.MarkEventsNotified(dir, []int{n})
+	if err != nil {
 		t.Fatal(err)
 	}
-	// A second mark of the same event must not re-deliver: the claim is gone only when the
-	// event is returned.
-	if err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+	if len(claimed) != 1 || claimed[0] != n {
+		t.Fatalf("first mark did not claim: %v", claimed)
+	}
+	// A second mark of the same event must claim nothing: the claim is exclusive.
+	claimed2, err := proc.MarkEventsNotified(dir, []int{n})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(claimed2) != 0 {
+		t.Fatalf("second mark claimed again: %v", claimed2)
 	}
 	if len(proc.PendingEvents(dir)) != 0 {
 		t.Fatal("event still pending after mark")
@@ -371,9 +378,13 @@ func TestEventClaimPreventsDoubleDelivery(t *testing.T) {
 	if len(proc.PendingEvents(dir)) != 1 {
 		t.Fatal("returned event not pending")
 	}
-	// and it can be claimed and delivered again
-	if err := proc.MarkEventsNotified(dir, []int{n}); err != nil {
+	// and it can be claimed and delivered again after the return cleared the claim
+	claimed3, err := proc.MarkEventsNotified(dir, []int{n})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(claimed3) != 1 {
+		t.Fatalf("returned event not re-claimable: %v", claimed3)
 	}
 }
 
@@ -391,7 +402,7 @@ func TestAppendPrunesDelivered(t *testing.T) {
 	if n2 <= n1 {
 		t.Fatalf("numbering did not continue: %d after %d", n2, n1)
 	}
-	if _, err := os.Stat(filepath.Join(dir, strconv.Itoa(n1))); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "events", strconv.Itoa(n1))); err == nil {
 		t.Fatal("delivered event not pruned")
 	}
 }
