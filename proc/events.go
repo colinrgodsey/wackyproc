@@ -145,6 +145,12 @@ func MarkEventsNotified(procDir string, ns []int) error {
 		if !ok {
 			continue
 		}
+		// Claim the event so the piggyback and the idle wake cannot both deliver it.
+		cf, err := os.OpenFile(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			continue
+		}
+		_ = cf.Close()
 		ev.Notified = true
 		if nb, err := json.Marshal(ev); err == nil {
 			if err := writeAtomic(p, nb); err != nil {
@@ -186,4 +192,13 @@ func writeAtomic(path string, b []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// PruneEvents deletes delivered event files so a long-lived watcher's record does not
+// accumulate; the pending cap still bounds what is undelivered.
+func PruneEvents(procDir string, ns []int) {
+	for _, n := range ns {
+		_ = os.Remove(filepath.Join(eventsDir(procDir), strconv.Itoa(n)))
+		_ = os.Remove(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"))
+	}
 }

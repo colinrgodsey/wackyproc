@@ -339,9 +339,9 @@ func TestHookStdinSurvivesImmediateExit(t *testing.T) {
 	if !strings.Contains(string(b), "the-notice") {
 		t.Fatalf("hook stdin lost the notice: %q", b)
 	}
-	// Each hook must get its own notice file; a shared one would race sibling hooks.
+	// The per-hook notice file is removed once the hook has started (the child holds the fd).
 	matches, _ := filepath.Glob(filepath.Join(cwd, proc.ProcDirName, id, "hook-notice.*"))
-	if len(matches) == 0 {
-		t.Fatal("no per-hook notice file written")
+	if len(matches) != 0 {
+		t.Fatalf("notice file not cleaned up: %v", matches)
 	}
 }

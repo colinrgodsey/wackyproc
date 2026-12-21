@@ -295,6 +295,9 @@ func startHookDetached(script string, env []string, notice, logPath string) erro
 	}
 	cmd.Stdin = nf
 	defer nf.Close()
+	// The child holds the fd; drop the file once the hook has started so records do not
+	// accumulate one notice per hook.
+	_ = os.Remove(noticePath)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	detachProcess(cmd)
@@ -485,6 +488,9 @@ func MaybeFireEventHooks(meta Meta, procDir string) HookFireResult {
 			continue
 		}
 		fired = append(fired, script)
+	}
+	if len(fired) > 0 {
+		PruneEvents(procDir, eventNums(ev))
 	}
 	if len(fired) == 0 {
 		for _, e := range ev {
