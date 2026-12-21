@@ -395,7 +395,9 @@ func TestAppendPrunesDelivered(t *testing.T) {
 	id := runningJob(t, cwd)
 	dir := filepath.Join(cwd, proc.ProcDirName, id)
 	n1, _ := proc.AppendEvent(dir, id, "a")
-	proc.MarkEventsNotified(dir, []int{n1})
+	claimed, _ := proc.MarkEventsNotified(dir, []int{n1})
+	_ = claimed
+	_ = os.Remove(filepath.Join(dir, "events", strconv.Itoa(n1)+".claim"))
 	n2, err := proc.AppendEvent(dir, id, "b")
 	if err != nil {
 		t.Fatal(err)
