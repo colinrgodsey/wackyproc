@@ -496,9 +496,10 @@ func TestMarkWriteFailureReleasesClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	orig := writeEventFile
-	writeEventFile = func(string, []byte) error { return errors.New("boom") }
-	defer func() { writeEventFile = orig }()
+	ed := filepath.Join(dir, "events")
+	orig := proc.WriteEventFile
+	proc.WriteEventFile = func(string, []byte) error { return errors.New("boom") }
+	defer func() { proc.WriteEventFile = orig }()
 	claimed, err := proc.MarkEventsNotified(dir, []int{n})
 	if err == nil {
 		t.Fatal("write failure not reported")

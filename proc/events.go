@@ -174,7 +174,7 @@ func MarkEventsNotified(procDir string, ns []int) ([]int, error) {
 		claimed = append(claimed, n)
 		ev.Notified = true
 		if nb, err := json.Marshal(ev); err == nil {
-			if err := writeEventFile(p, nb); err != nil {
+			if err := WriteEventFile(p, nb); err != nil {
 				_ = os.Remove(filepath.Join(eventsDir(procDir), strconv.Itoa(n)+".claim"))
 				claimed = claimed[:len(claimed)-1]
 				return claimed, err
@@ -218,5 +218,5 @@ func writeAtomic(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// writeEventFile is the swap point tests use to force a write failure.
-var writeEventFile = writeAtomic
+// WriteEventFile is the swap point tests use to force a write failure.
+var WriteEventFile = writeAtomic
