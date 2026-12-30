@@ -224,10 +224,6 @@ func TestNotifyCLISurface(t *testing.T) {
 	}
 }
 
-func runCmd(t *testing.T, binary, dir string, args ...string) (string, error) {
-	return runCmdEnv(t, binary, dir, nil, args)
-}
-
 func runCmdEnv(t *testing.T, binary, dir string, envs, args []string) (string, error) {
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = dir
