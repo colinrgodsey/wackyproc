@@ -250,11 +250,6 @@ func exitCodeFromProcessState(waitErr error) int {
 	return 1
 }
 
-// exitCodeFromWaitError is an alias for exitCodeFromProcessState.
-func exitCodeFromWaitError(waitErr error) int {
-	return exitCodeFromProcessState(waitErr)
-}
-
 // abortUntrackableChild stops a child we started but cannot record, preferring the process
 // group so the whole subtree goes with it.
 func abortUntrackableChild(pid, pgid int) {

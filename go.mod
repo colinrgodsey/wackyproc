@@ -1,6 +1,8 @@
 module github.com/colinrgodsey/wackyproc
 
-go 1.25.7
+go 1.26.6
+
+toolchain go1.26.12
 
 require (
 	github.com/colinrgodsey/wackypub v0.0.0-20260930000019-4d0ca413d34a
